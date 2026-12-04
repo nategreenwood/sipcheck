@@ -98,6 +98,12 @@ The first is a Lua 5.1 syntax check. The second runs fights against a mocked WoW
 and threat hidden in combat, and with them readable) and checks what gets learned and what the indicator says.
 The mock is only as right as its guesses about the real client, so it doesn't replace testing in game.
 
+## Releasing
+
+Push a `v*` tag matching the TOC version (for example `v1.2.0`) and GitHub Actions builds the zip, creates the GitHub
+release from `CHANGELOG.md` and uploads it to CurseForge. Every push also runs the checks above. The one-time
+CurseForge setup, the release steps and the listing text are in [curseforge/listing.md](curseforge/listing.md).
+
 ## Known limits
 
 - If Forever hides mob names and GUIDs in combat, an add you never land the killing blow on (a pet kill, say)

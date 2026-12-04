@@ -1,0 +1,57 @@
+# CI: runs on every push to master and every pull request.
+# It checks the Lua files for syntax errors, runs the fight simulations in tests/ and makes a test build of the addon zip, which you can download
+# from the run's "Artifacts" section. A red X on a commit means one of these steps failed.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Check Lua syntax
+        run: |
+          npm install --no-save --silent luaparse@0.3.1
+          node tools/check-lua.js node_modules/luaparse SipCheck
+
+      - name: Fight simulations (mocked WoW API)
+        run: |
+          npm install --no-save --silent fengari@0.1.4
+          node tests/run.js tests/harness.lua tests/scenarios.lua SipCheck
+
+      - name: Get Nate's Toolkit (for the nameplate integration test)
+        uses: actions/checkout@v5
+        with:
+          repository: nategreenwood/natestoolkit
+          path: ntk
+
+      - name: Nate's Toolkit integration simulation
+        run: node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ntk/NatesToolkit
+
+      - name: Check the TOC lists every Lua file
+        shell: pwsh
+        run: |
+          $listed = Get-Content SipCheck/SipCheck.toc | Where-Object { $_ -match '\.lua\s*$' } | ForEach-Object { $_.Trim() }
+          $files = Get-ChildItem SipCheck -Filter *.lua | ForEach-Object Name
+          $missing = $files | Where-Object { $_ -notin $listed }
+          $extra = $listed | Where-Object { $_ -notin $files }
+          if ($missing) { throw "Not listed in the TOC (won't load in game): $($missing -join ', ')" }
+          if ($extra) { throw "Listed in the TOC but missing: $($extra -join ', ')" }
+          Write-Host "TOC lists all $($files.Count) Lua files"
+
+      - name: Test build
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Keep the test build
+        uses: actions/upload-artifact@v5
+        with:
+          name: SipCheck-test-build
+          path: dist/*.zip
+          retention-days: 14

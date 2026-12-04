@@ -5,7 +5,7 @@
 ## Author: Nate
 ## X-License: MIT
 ## X-Website: https://github.com/nategreenwood/sipcheck
-## IconTexture: Interface\Icons\INV_Drink_07
+## IconTexture: Interface\Icons\INV_Drink_20
 ## SavedVariablesPerCharacter: SipCheckDB
 ## AddonCompartmentFunc: SipCheck_OnAddonCompartmentClick
 
