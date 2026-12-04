@@ -1,18 +1,25 @@
 -- Mock just enough of the WoW API to drive SipCheck's fight logic outside the game.
 local ADDON_DIR = ...
-local SECRET = setmetatable({}, { __tostring = function() return "<secret>" end,
-    __eq = function() error("compared a secret value") end,
-    __lt = function() error("compared a secret value") end,
-    __le = function() error("compared a secret value") end,
-    __add = function() error("arithmetic on a secret value") end,
-    __sub = function() error("arithmetic on a secret value") end,
-    __concat = function() error("concat of a secret value") end,
-})
-local W = { now = 100, combat = false, secretCombat = true, mana = 1000, maxMana = 1000, level = 10, timers = {},
-    units = {}, printed = {} }
+-- A secret value: any comparison or arithmetic on it raises an error, like the client. Tests look inside with W.Reveal.
+local function Boom(what) return function() error(what .. " a secret value") end end
+local secretMeta = { __tostring = function() return "<secret>" end,
+    __eq = Boom("compared"), __lt = Boom("compared"), __le = Boom("compared"), __add = Boom("arithmetic on"),
+    __sub = Boom("arithmetic on"), __mul = Boom("arithmetic on"), __div = Boom("arithmetic on"),
+    __unm = Boom("arithmetic on"), __concat = Boom("concat of"), __index = Boom("indexed"), __len = Boom("length of"),
+}
+local function Secret(v) return setmetatable({ [secretMeta] = v }, secretMeta) end
+local SECRET = Secret(nil)
+-- secretMana: current mana hidden at all times (WoW Forever); max mana is only hidden in combat
+local W = { now = 100, combat = false, secretCombat = true, secretMana = true, mana = 1000, maxMana = 1000, level = 10,
+    timers = {}, units = {}, printed = {}, spellCosts = {} }
 _G.W = W
+function W.Secret(v) return Secret(v) end
+function W.Reveal(v)
+    if getmetatable(v) == secretMeta then return rawget(v, secretMeta) end
+    return v
+end
 
-function issecretvalue(v) return rawequal(v, SECRET) end
+function issecretvalue(v) return getmetatable(v) == secretMeta end
 local function S(v) if W.combat and W.secretCombat then return SECRET end return v end
 
 function GetTime() return W.now end
@@ -32,7 +39,7 @@ function print(...)
     W.printed[#W.printed + 1] = line
     realprint("    | " .. line)
 end
-Enum = { PowerType = { Mana = 0 } }
+Enum = { PowerType = { Mana = 0 }, LuaCurveType = { Linear = 0, Step = 1 } }
 SOUNDKIT = { ALARM_CLOCK_WARNING_2 = 1 }
 function PlaySound() W.sounds = (W.sounds or 0) + 1 end
 SELFKILLOTHER = "You have slain %s!"
@@ -44,8 +51,37 @@ YES, NO = "Yes", "No"
 
 function InCombatLockdown() return W.combat end
 function UnitAffectingCombat(u) return S(W.combat) end
-function UnitPower(u) return S(W.mana) end
+function UnitPower(u) if W.secretMana then return Secret(W.mana) end return S(W.mana) end
 function UnitPowerMax(u) return S(W.maxMana) end
+
+-- curves: the game evaluates them against the hidden mana share; the result is secret too
+C_CurveUtil = {}
+function C_CurveUtil.CreateCurve()
+    local c = { points = {} }
+    function c:SetType(t) self.type = t end
+    function c:AddPoint(x, y)
+        self.points[#self.points + 1] = { x = x, y = y }
+        table.sort(self.points, function(a, b) return a.x < b.x end)
+    end
+    return c
+end
+function UnitPowerPercent(u, kind, predicted, curve)
+    local share = W.mana / W.maxMana
+    if not curve then return Secret(share) end
+    assert(curve.type == Enum.LuaCurveType.Step, "only step curves are mocked")
+    local v = curve.points[1] and curve.points[1].y
+    for _, p in ipairs(curve.points) do if share >= p.x then v = p.y end end
+    return Secret(v)
+end
+
+-- spell costs: W.spellCosts[id] = mana; hidden in combat when W.secretCostInCombat, always when W.secretCostAlways
+C_Spell = {}
+function C_Spell.GetSpellPowerCost(id)
+    local cost = W.spellCosts[id]
+    if cost == nil then return {} end
+    if W.secretCostAlways or (W.combat and W.secretCostInCombat) then cost = Secret(cost) end
+    return { { type = 0, name = "MANA", cost = cost, requiredAuraID = 0, hasRequiredAura = false } }
+end
 function UnitLevel(u)
     if u == "player" then return W.level end
     local m = W.units[u]; return m and S(m.level)
@@ -86,15 +122,19 @@ function C_Timer.NewTicker(d, fn)
     function t:Cancel() self.cancelled = true end
     return t
 end
+-- moves the clock in 0.1 s steps, so timers that schedule further timers (retry loops) run as they would in game
 function W.advance(sec)
-    W.now = W.now + sec
-    local ran = true
-    while ran do
-        ran = false
-        for i, t in ipairs(W.timers) do
-            if t.at <= W.now then table.remove(W.timers, i); t.fn(); ran = true; break end
+    local stop = W.now + sec
+    repeat
+        W.now = math.min(stop, W.now + 0.1)
+        local ran = true
+        while ran do
+            ran = false
+            for i, t in ipairs(W.timers) do
+                if t.at <= W.now + 1e-9 then table.remove(W.timers, i); t.fn(); ran = true; break end
+            end
         end
-    end
+    until W.now >= stop - 1e-9
 end
 
 -- frames
@@ -103,6 +143,7 @@ local function NewMock()
     return setmetatable(o, { __index = function(t, k)
         if type(k) ~= "string" or not k:match("^%u") then return nil end -- fields (lowercase) are nil, like on real frames
         if k == "SetText" then return function(self, s) self.text = s end end
+        if k == "SetAlpha" then return function(self, a) self.alpha = a end end
         if k == "GetText" then return function(self) return self.text end end
         if k == "GetStringWidth" or k == "GetLeft" or k == "GetTop" then return function() return 80 end end
         if k == "GetValue" or k == "GetFrameLevel" then return function() return 0 end end

@@ -67,7 +67,7 @@ local mob = { guid = "Creature-0-1-2-3-9001-0001", name = "Kobold Geomancer", le
 print("== no plate on screen: SipCheck's own box")
 W.units.target = mob
 fireAll("PLAYER_TARGET_CHANGED")
-check(W.indicator.shown and W.indicator.status.text == "OK", "own box shows OK")
+check(W.indicator.shown and W.Reveal(W.indicator.ok.alpha) == 1, "own box shows OK (full mana)")
 
 print("== target's plate appears: advice moves under it")
 local plate = CreateFrame("Frame")
@@ -77,13 +77,30 @@ W.plates.nameplate1 = plate
 fireAll("NAME_PLATE_UNIT_ADDED", "nameplate1")
 local d = plate.ntkDecor
 check(d and d.sip and d.sip.shown, "advice text shown on the plate")
-check(d and d.sip.text:find("OK|r  ~300 mana %(3 kills%)"), "plate text: " .. tostring(d and d.sip.text))
+check(d and d.sip.text == "~300 mana (3 kills)", "plate text: " .. tostring(d and d.sip.text))
+check(d.sipDrink.shown and d.sipOK.shown and d.sipDrink.text == "Drink" and d.sipOK.text == "OK", "both words placed")
+check(W.Reveal(d.sipOK.alpha) == 1 and W.Reveal(d.sipDrink.alpha) == 0, "full mana: the game shows OK")
 check(not W.indicator.shown, "own box hidden")
+
+print("== mana drops below the threshold: the plate flips to Drink")
+W.mana = 200
+fireAll("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(d.sipDrink.alpha) == 1 and W.Reveal(d.sipOK.alpha) == 0, "200 of 1000 (need 360): Drink")
+W.mana = 1000
+fireAll("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(d.sipOK.alpha) == 1, "drank back up: OK")
+
+print("== a readable verdict (other clients) still shows as one coloured word")
+W.secretMana = false
+fireAll("UNIT_POWER_UPDATE", "player")
+check(d.sip.text:find("OK|r  ~300 mana %(3 kills%)") and not d.sipDrink.shown, "plate text: " .. tostring(d.sip.text))
+W.secretMana = true
+fireAll("UNIT_POWER_UPDATE", "player")
 
 print("== NTK option off: back to the own box")
 ntk.db.nameplates.sipcheck.enabled = false
 check(pcall(NP.Reload), "NTK settings reload ran")
-check(not d.sip.shown and W.indicator.shown, "plate text hidden, own box shown")
+check(not d.sip.shown and not d.sipDrink.shown and W.indicator.shown, "plate text hidden, own box shown")
 ntk.db.nameplates.sipcheck.enabled = true
 check(pcall(NP.Reload), "NTK settings reload ran")
 check(d.sip.shown and not W.indicator.shown, "on again: plate text back")
@@ -91,7 +108,7 @@ check(d.sip.shown and not W.indicator.shown, "on again: plate text back")
 print("== combat hides it, it comes back after")
 W.combat = true
 fireAll("PLAYER_REGEN_DISABLED")
-check(not d.sip.shown and not W.indicator.shown, "hidden in combat")
+check(not d.sip.shown and not d.sipOK.shown and not W.indicator.shown, "hidden in combat")
 W.combat = false
 fireAll("PLAYER_REGEN_ENABLED")
 W.advance(1)
@@ -101,7 +118,7 @@ print("== plate goes away: own box again")
 W.plates.nameplate1 = nil
 fireAll("NAME_PLATE_UNIT_REMOVED", "nameplate1")
 W.units.nameplate1 = nil
-check(not d.sip.shown and W.indicator.shown, "own box after the plate is removed")
+check(not d.sip.shown and not d.sipOK.shown and W.indicator.shown, "own box after the plate is removed")
 
 FAILS = fails
 print(fails == 0 and "ALL PASSED" or (fails .. " FAILED"))

@@ -1,39 +1,99 @@
 -- SipCheck indicator: when you target a living mob out of combat, says Drink, OK or Learning.
 -- Its own box shows unless another addon (Nate's Toolkit) displays the advice through the SipCheck API.
+--
+-- WoW Forever hides your current mana from addons, so SipCheck never compares it. It works out what share of your
+-- max mana this mob needs (max mana is readable) and hands that threshold to the game as a step curve. The game
+-- evaluates the curve against your hidden mana (UnitPowerPercent) and the result only ever goes to SetAlpha: the
+-- word "Drink" is visible below the threshold and "OK" at or above it. Lua never sees which one is showing.
+-- On a client where mana is readable, SipCheck decides in Lua instead.
 
 local _, ns = ...
+local MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
 
 local COLORS = {
     DRINK = { 1, 0.3, 0.25 },
     OK = { 0.35, 1, 0.35 },
     TIGHT = { 1, 0.6, 0.2 },
     LEARNING = { 1, 0.82, 0 },
-    UNKNOWN = { 0.7, 0.7, 0.7 },
+    CHECK = { 0.7, 0.75, 0.85 },
+    COST = { 0.7, 0.75, 0.85 },
 }
+local MAX_SHARE = 0.98 -- a mob costing more than this share of your max mana: "OK" only when (nearly) full
 
-local frame, status, detail, extra
-local lastWarned -- target key we already played the Drink sound for
+local frame, drinkText, okText, status, detail, extra
 
 local function Round(v) return math.floor(v + 0.5) end
 
-local function PlayWarning()
-    if not (PlaySound and SOUNDKIT) then return end
-    local id = SOUNDKIT.ALARM_CLOCK_WARNING_2 or SOUNDKIT.RAID_WARNING
-    if id then pcall(PlaySound, id, "Master") end
+---------------------------------------------------------------------------
+-- The game-side comparison
+---------------------------------------------------------------------------
+
+function ns.GateSupported()
+    return type(UnitPowerPercent) == "function" and type(C_CurveUtil) == "table"
+        and type(C_CurveUtil.CreateCurve) == "function" and Enum and Enum.LuaCurveType
+        and Enum.LuaCurveType.Step ~= nil
 end
 
+-- A step curve over your mana share (0..1): `below` under t, `above` from t up.
+local function StepCurve(t, below, above)
+    local c = C_CurveUtil.CreateCurve()
+    c:SetType(Enum.LuaCurveType.Step)
+    c:AddPoint(0, below)
+    c:AddPoint(t, above)
+    return c
+end
+
+local curves, curveCount = {}, 0
+local function Curves(t)
+    local k = math.max(1, math.min(1000, Round(t * 1000)))
+    local pair = curves[k]
+    if not pair then
+        if curveCount >= 200 then wipe(curves); curveCount = 0 end
+        pair = { drink = StepCurve(k / 1000, 1, 0), ok = StepCurve(k / 1000, 0, 1) }
+        curves[k], curveCount = pair, curveCount + 1
+    end
+    return pair
+end
+
+-- Sets drinkRegion's alpha to 1 when your mana is below the advice's threshold (else 0), and okRegion's the other
+-- way round. The values come from the game and may be secret: they are only passed on, never looked at.
+-- Returns false when it can't be done (no threshold, or the client lacks the functions).
+local function ApplyVerdict(a, drinkRegion, okRegion)
+    if type(a) ~= "table" or type(a.threshold) ~= "number" or not ns.GateSupported() then return false end
+    local pair = Curves(a.threshold)
+    local ok1, d = pcall(UnitPowerPercent, "player", MANA, true, pair.drink)
+    local ok2, o = pcall(UnitPowerPercent, "player", MANA, true, pair.ok)
+    if not ok1 or not ok2 or type(d) == "nil" or type(o) == "nil" then return false end
+    drinkRegion:SetAlpha(d)
+    okRegion:SetAlpha(o)
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Own box
+---------------------------------------------------------------------------
+
 local function Fit()
-    local w = math.max(status:GetStringWidth(), detail:GetStringWidth(), extra:GetStringWidth())
+    local w = math.max(status:GetStringWidth(), drinkText:GetStringWidth(), detail:GetStringWidth(),
+        extra:GetStringWidth())
     frame:SetWidth(math.max(110, w + 20))
     frame:SetHeight(extra:GetText() and extra:GetText() ~= "" and 58 or 44)
 end
 
-local function Show(kind, title, line1, line2)
-    local c = COLORS[kind]
-    status:SetText(title)
-    status:SetTextColor(c[1], c[2], c[3])
-    detail:SetText(line1 or "")
-    extra:SetText(line2 or "")
+local function Show(a)
+    local c = COLORS[a.kind] or COLORS.CHECK
+    if a.kind == "CHECK" and ApplyVerdict(a, drinkText, okText) then
+        status:SetText("")
+        drinkText:Show()
+        okText:Show()
+    else
+        drinkText:Hide()
+        okText:Hide()
+        status:SetText(a.title or "")
+        status:SetTextColor(c[1], c[2], c[3])
+    end
+    detail:SetText(a.text or "")
+    extra:SetText(a.detail or "")
     frame:SetBackdropBorderColor(c[1], c[2], c[3], 0.9)
     Fit()
     frame:Show()
@@ -72,31 +132,43 @@ local function BuildAdvice()
     local d = ns.Describe("target")
     if not d then return nil end
 
-    local cur, max = ns.ManaNow()
+    local max = ns.MaxMana()
     local est, n, src, learning = ns.Estimate(d)
     local a = {
         key = d.key, name = d.name, npc = d.npc,
         estimate = est and Round(est) or nil, kills = n or 0, similar = src == "similar",
-        learning = learning or not est, mana = cur, maxMana = max,
+        learning = learning or not est, maxMana = max,
     }
     local estText = est and ("~" .. Round(est) .. " mana (" .. KillsText(n, src) .. ")") or nil
-    if not cur then
-        a.kind, a.title, a.text, a.detail = "UNKNOWN", "?", "mana unreadable", estText
-    elseif not est then
+    if not est then
         a.kind, a.title, a.text, a.detail = "LEARNING", "Learning", "no kills yet", "kill one to start"
     elseif learning then
         a.kind, a.title, a.text, a.detail = "LEARNING", "Learning", estText, "advice after " .. s.minKills .. " kills"
     else
         local need = est * (1 + s.margin / 100)
         a.want = Round(need)
-        local haveText = "have " .. Round(cur) .. ", want " .. a.want
-        if cur >= need then
-            a.kind, a.title, a.text, a.detail = "OK", "OK", estText, haveText
-        elseif need > max and cur >= max * 0.98 then
-            -- even full mana is short of the margin: drinking won't help
-            a.kind, a.title, a.text, a.detail = "TIGHT", "OK (full)", estText, "costs more than your margin allows"
+        local cur = ns.ManaNow()
+        if cur then
+            -- mana readable (not on WoW Forever): decide here
+            a.mana = cur
+            local haveText = "have " .. Round(cur) .. ", want " .. a.want
+            if cur >= need then
+                a.kind, a.title, a.text, a.detail = "OK", "OK", estText, haveText
+            elseif need > max and cur >= max * MAX_SHARE then
+                -- even full mana is short of the margin: drinking won't help
+                a.kind, a.title, a.text, a.detail = "TIGHT", "OK (full)", estText, "costs more than your margin allows"
+            else
+                a.kind, a.title, a.text, a.detail = "DRINK", "Drink", estText, haveText
+            end
+        elseif max and ns.GateSupported() then
+            -- the game compares: Drink below this share of your max mana, OK from it up
+            a.tight = need > max * MAX_SHARE
+            a.threshold = math.max(0.001, math.min(need / max, MAX_SHARE))
+            a.kind, a.title, a.text = "CHECK", "", estText
+            a.detail = a.tight and "more than your full mana: top up and go" or ("need " .. a.want .. " of " .. max)
         else
-            a.kind, a.title, a.text, a.detail = "DRINK", "Drink", estText, haveText
+            a.kind, a.title, a.text = "COST", "Needs", estText
+            a.detail = "need " .. a.want .. (max and (" of " .. max) or " mana")
         end
     end
     local c = COLORS[a.kind]
@@ -112,11 +184,18 @@ local displays = {} -- owner name -> function(advice)
 local current       -- the advice last handed out
 
 SipCheck = type(SipCheck) == "table" and SipCheck or {}
-SipCheck.API = 1
+SipCheck.API = 2
+SipCheck.COLORS = { DRINK = COLORS.DRINK, OK = COLORS.OK } -- for your Drink / OK words
 
--- fn(advice) is called every time the advice may have changed. advice is nil when nothing should show; otherwise a
--- table with kind ("DRINK", "OK", "TIGHT", "LEARNING", "UNKNOWN"), title ("Drink"), text ("~420 mana (8 kills)"),
--- detail ("have 380, want 504"), r, g, b, estimate, kills, similar, learning, mana, maxMana, want, name, npc.
+-- fn(advice) is called every time the advice may have changed, including on each mana tick out of combat. advice
+-- is nil when nothing should show; otherwise a table with:
+--   kind     "CHECK"   the game decides Drink / OK (WoW Forever): show two words, "Drink" and "OK", in the same
+--                      spot and call SipCheck.ApplyVerdict(advice, drinkRegion, okRegion) to set their alpha.
+--            "DRINK", "OK", "TIGHT"   decided by SipCheck (clients where mana is readable): title says which.
+--            "LEARNING"  not enough kills yet.   "COST"  only the cost is known (no way to compare on this client).
+--   title ("Drink", "Learning"; "" for CHECK), text ("~420 mana (8 kills)"), detail ("need 504 of 1100"),
+--   r, g, b, estimate, kills, similar, learning, want, maxMana, threshold (CHECK: share of max mana, 0..1),
+--   tight (CHECK: needs more than a full bar), mana (readable clients only), name, npc.
 -- Return true when you displayed it: SipCheck then hides its own box. Return false (say, the target has no
 -- nameplate on screen) and SipCheck shows its box instead.
 function SipCheck.RegisterDisplay(owner, fn)
@@ -138,6 +217,13 @@ end
 
 function SipCheck.GetAdvice() return current end
 
+-- For "CHECK" advice: sets drinkRegion's alpha (shown below the threshold) and okRegion's (shown at or above it)
+-- from the game's comparison with your hidden mana. Returns false when it can't; then show advice.text alone.
+function SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)
+    local ok, done = pcall(ApplyVerdict, advice, drinkRegion, okRegion)
+    return ok and done == true
+end
+
 function ns.DisplayOwners()
     local list = {}
     for owner in pairs(displays) do list[#list + 1] = owner end
@@ -145,8 +231,7 @@ function ns.DisplayOwners()
     return list
 end
 
--- newTarget: the target just changed (the Drink sound plays once per target).
--- force: hand the advice to other displays even when nothing changed.
+-- newTarget: the target just changed. force: hand the advice to other displays even when nothing changed.
 function ns.UpdateAdvice(newTarget, force)
     if not frame or not ns.db then return end
     local s = ns.db.settings
@@ -169,19 +254,11 @@ function ns.UpdateAdvice(newTarget, force)
     end
 
     if not s.locked then
-        Show("LEARNING", "SipCheck", "drag to move", "/sc lock when done")
+        Show({ kind = "LEARNING", title = "SipCheck", text = "drag to move", detail = "/sc lock when done" })
     elseif a and not elsewhere then
-        Show(a.kind, a.title, a.text, a.detail)
+        Show(a)
     else
         frame:Hide()
-    end
-
-    -- the sound belongs to selecting a target only: other addons' refreshes run around the same time and must not
-    -- use it up or repeat it
-    if newTarget then
-        local drink = a and a.kind == "DRINK"
-        if drink and s.sound and lastWarned ~= a.key then PlayWarning() end
-        lastWarned = drink and a.key or nil
     end
 end
 
@@ -209,11 +286,20 @@ function ns.InitUI()
 
     status = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     status:SetPoint("TOP", 0, -7)
+    -- "Drink" and "OK" share the status line; the game's comparison decides which one is visible
+    drinkText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    drinkText:SetPoint("TOP", 0, -7)
+    drinkText:SetText("Drink")
+    drinkText:SetTextColor(COLORS.DRINK[1], COLORS.DRINK[2], COLORS.DRINK[3])
+    okText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    okText:SetPoint("TOP", 0, -7)
+    okText:SetText("OK")
+    okText:SetTextColor(COLORS.OK[1], COLORS.OK[2], COLORS.OK[3])
     detail = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    detail:SetPoint("TOP", status, "BOTTOM", 0, -3)
+    detail:SetPoint("TOP", drinkText, "BOTTOM", 0, -3) -- drinkText always has text, so the line keeps its height
     extra = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     extra:SetPoint("TOP", detail, "BOTTOM", 0, -2)
-    frame.status, frame.detail, frame.extra = status, detail, extra
+    frame.status, frame.detail, frame.extra, frame.drink, frame.ok = status, detail, extra, drinkText, okText
 
     frame:EnableMouse(not ns.db.settings.locked)
     frame:Hide()

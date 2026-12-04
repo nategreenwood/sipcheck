@@ -1,4 +1,6 @@
 -- Fight scenarios for SipCheck, run by tests/run.js against the mocked API in tests/harness.lua.
+-- As on WoW Forever, current mana is hidden at all times (W.secretMana); max mana and spell costs are readable
+-- out of combat. Mana per kill comes from the costs of the spells cast.
 local W = loadfile(HARNESS)(ADDON_DIR)
 local ns = W.ns
 local fails = 0
@@ -11,6 +13,13 @@ local function Mob(id, name, extra)
     for k, v in pairs(extra or {}) do m[k] = v end
     return m
 end
+local nextSpell = 50000
+-- you cast a spell costing `cost` mana
+local function Cast(cost)
+    nextSpell = nextSpell + 1
+    W.spellCosts[nextSpell] = cost
+    W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-4-5-" .. nextSpell, nextSpell)
+end
 
 W.fire("ADDON_LOADED", "SipCheck")
 W.fire("PLAYER_LOGIN")
@@ -19,15 +28,20 @@ W.fire("PLAYER_ENTERING_WORLD")
 W.advance(4)
 ns.db.debug = true
 
--- one solo kill: opener cast out of combat, mana hidden in combat, kill seen via chat + corpse
+print("== no 'can't' warning when the game can compare")
+local warned = false
+for _, line in ipairs(W.printed) do if line:find("can't compare") then warned = true end end
+check(not warned, "no warning on a client with curves")
+
+-- one solo kill: opener cast out of combat, the rest in combat, kill seen via chat + corpse
 local function Kill(id, name, cost, opts)
     opts = opts or {}
+    local opener = opts.opener or 50
     local mob = Mob(id, name, opts.mob)
     W.units.target = mob
     W.fire("PLAYER_TARGET_CHANGED")
-    W.fire("UNIT_SPELLCAST_SENT", "player")
-    W.mana = W.mana - (opts.opener or 50)
-    W.fire("UNIT_POWER_UPDATE", "player")
+    Cast(opener)
+    W.advance(1)
     W.combat = true
     mob.threat = true; mob.targetsMe = true
     W.fire("PLAYER_REGEN_DISABLED")
@@ -36,7 +50,7 @@ local function Kill(id, name, cost, opts)
         W.units["nameplate" .. extra.plate] = extra.mob
         W.fire("NAME_PLATE_UNIT_ADDED", "nameplate" .. extra.plate)
     end
-    W.mana = W.mana - (cost - (opts.opener or 50))
+    Cast(cost - opener)
     if not opts.flee then
         mob.dead = true
         W.fire("CHAT_MSG_COMBAT_HOSTILE_DEATH", "You have slain " .. name .. "!")
@@ -63,14 +77,12 @@ local function Kill(id, name, cost, opts)
     W.fire("PLAYER_REGEN_ENABLED")
     W.advance(1)
     for k in pairs(W.units) do if k:match("^nameplate") then W.units[k] = nil end end
-    W.mana = W.maxMana -- drink back up
-    W.fire("UNIT_POWER_UPDATE", "player")
 end
 
-print("== probe message on first fight")
+print("== first kill learned from spell costs (opener out of combat + casts in combat)")
 Kill(1001, "Kobold Miner", 300)
-check(ns.db.probe and ns.db.probe.secret == true, "combat probe recorded mana as secret")
 check(ns.db.npcs[1001] and ns.db.npcs[1001].n == 1 and ns.db.npcs[1001].avg == 300, "first kill learned 300")
+check(ns.db.probe == nil, "no 1.x mana probe kept")
 
 print("== learning state")
 W.units.target = Mob(1001, "Kobold Miner")
@@ -85,30 +97,75 @@ Kill(1001, "Kobold Miner", 320)
 local r = ns.db.npcs[1001]
 check(r.n == 3 and math.abs(r.avg - 320) < 0.01, "three kills average 320, got " .. tostring(r.avg))
 
-print("== advice: OK with full mana, Drink with low mana")
-W.mana = 1000
+print("== a cast long before the pull doesn't count")
+Cast(200)       -- a buff 20 s before the fight
+W.advance(20)
+Kill(1101, "Kobold Digger", 120)
+check(ns.db.npcs[1101] and ns.db.npcs[1101].avg == 120, "only the opener and fight casts: 120, got " .. tostring(ns.db.npcs[1101] and ns.db.npcs[1101].avg))
+
+print("== costs hidden in combat are read after the fight")
+W.secretCostInCombat = true
+Kill(1201, "Kobold Laborer", 260)
+check(ns.db.npcs[1201] and ns.db.npcs[1201].avg == 260, "learned 260 with costs hidden in combat")
+print("== a cost that stays hidden: fight skipped, not guessed")
+W.secretCostAlways = true
+Kill(1301, "Kobold Overseer", 400, { opener = 0 })
+W.advance(3) -- SipCheck retries the costs for 2 s after combat before giving up
+local why = W.printed[#W.printed]
+check(ns.db.npcs[1301] == nil, "fight with an unreadable cost not recorded")
+check(why:find("couldn't be read"), "debug says why: " .. why)
+W.secretCostInCombat, W.secretCostAlways = false, false
+
+print("== advice: the game shows Drink below the threshold, OK from it up")
+W.maxMana, W.mana = 1000, 350 -- need 320 * 1.2 = 384 of 1000
 W.units.target = Mob(1001, "Kobold Miner")
 W.fire("PLAYER_TARGET_CHANGED")
 local est, n, src, learning = ns.Estimate(ns.Describe("target"))
 check(est and not learning and src == "mob" and n == 3, "estimate from this mob with 3 kills")
-W.mana = 350 -- need 320 * 1.2 = 384
-W.sounds = 0
+local a = SipCheck.GetAdvice()
+check(a and a.kind == "CHECK" and a.want == 384 and math.abs(a.threshold - 0.384) < 1e-9, "CHECK advice, want 384, threshold 0.384")
+check(W.indicator.drink.shown and W.indicator.ok.shown and W.indicator.status.text == "", "both words placed, status empty")
+check(W.Reveal(W.indicator.drink.alpha) == 1 and W.Reveal(W.indicator.ok.alpha) == 0, "350 of 1000: Drink visible, OK hidden")
+check(W.indicator.extra.text == "need 384 of 1000", "detail: " .. W.indicator.extra.text)
+W.mana = 400
 W.fire("UNIT_POWER_UPDATE", "player")
-W.units.target = Mob(1001, "Kobold Miner")
-W.fire("PLAYER_TARGET_CHANGED")
-check(W.sounds == 1, "Drink sound played once for the new target")
-check(W.indicator.status.text == "Drink", "status Drink: " .. W.indicator.status.text .. " / " .. W.indicator.extra.text)
-W.fire("UNIT_POWER_UPDATE", "player")
-check(W.sounds == 1, "no repeat sound on mana tick")
+check(W.Reveal(W.indicator.drink.alpha) == 0 and W.Reveal(W.indicator.ok.alpha) == 1, "after drinking to 400: OK visible")
 W.mana = 1000
 W.fire("UNIT_POWER_UPDATE", "player")
-check(W.indicator.status.text == "OK", "status OK after drinking: " .. W.indicator.detail.text .. " / " .. W.indicator.extra.text)
 W.units.target.dead = true; W.fire("UNIT_HEALTH", "target"); check(not W.indicator.shown, "hidden for a dead target")
+
+print("== a mob that costs more than a full bar: OK only when (nearly) full")
+W.maxMana = 300
+W.units.target = Mob(1001, "Kobold Miner")
+W.fire("PLAYER_TARGET_CHANGED")
+a = SipCheck.GetAdvice()
+check(a.tight and a.threshold == 0.98, "tight, threshold 0.98")
+W.mana = 300; W.fire("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(W.indicator.ok.alpha) == 1, "full bar: OK")
+W.mana = 200; W.fire("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(W.indicator.drink.alpha) == 1, "two thirds: Drink")
+W.maxMana, W.mana = 1000, 1000
+
+print("== readable mana (other clients): SipCheck decides itself")
+W.secretMana = false
+W.mana = 350; W.fire("UNIT_POWER_UPDATE", "player")
+check(W.indicator.status.text == "Drink" and not W.indicator.drink.shown, "status Drink: " .. W.indicator.extra.text)
+W.mana = 1000; W.fire("UNIT_POWER_UPDATE", "player")
+check(W.indicator.status.text == "OK", "status OK after drinking")
+W.secretMana = true
+
+print("== no way to compare: cost only")
+local curveUtil = C_CurveUtil
+C_CurveUtil = nil
+W.fire("UNIT_POWER_UPDATE", "player")
+check(SipCheck.GetAdvice().kind == "COST" and W.indicator.status.text == "Needs", "COST advice: " .. W.indicator.extra.text)
+C_CurveUtil = curveUtil
+W.fire("UNIT_POWER_UPDATE", "player")
 
 print("== unknown mob of the same kind uses the similar-mob fallback")
 W.units.target = Mob(2002, "Kobold Tunneler")
 local est2, n2, src2, learn2 = ns.Estimate(ns.Describe("target"))
-check(src2 == "similar" and not learn2 and math.abs(est2 - 320) < 0.01, "fallback ~320 from similar mobs")
+check(src2 == "similar" and not learn2, "fallback from similar mobs (~" .. math.floor(est2) .. ")")
 
 print("== fled fight is skipped")
 local before = ns.db.npcs[1001].n
@@ -147,31 +204,38 @@ check(ns.db.npcs[6001] == nil, "multi-mob fight skipped when the option is off")
 ns.db.settings.multi = "split"
 W.secretCombat = true
 
-print("== mana readable in combat (no secrets) also works")
-W.secretCombat = false
-Kill(7001, "Wolf", 150, { mob = { ctype = "Beast" } })
-check(ns.db.npcs[7001] and ns.db.npcs[7001].avg == 150, "learned 150 with readable values")
-W.secretCombat = true
+print("== melee-only kill costs nothing")
+Kill(7001, "Wolf", 0, { opener = 0, mob = { ctype = "Beast" } })
+check(ns.db.npcs[7001] and ns.db.npcs[7001].avg == 0, "learned 0")
 
 print("== tagged by someone else")
 Kill(8001, "Bear", 100, { mob = { tapDenied = true, ctype = "Beast" } })
-W.secretCombat = true
 check(ns.db.npcs[8001] == nil, "kill tagged by someone else not recorded (corpse checked after combat)")
 
 print("== public API: another addon shows the advice")
--- teach a mob so the advice is a verdict, not Learning
 for i = 1, 3 do Kill(9001, "Kobold Geomancer", 300) end
 local got, accept, calls = nil, true, 0
-SipCheck.RegisterDisplay("Test", function(a) got = a; calls = calls + 1; return accept and a ~= nil end)
+local word = { drink = {}, ok = {} }
+for _, t in pairs(word) do function t:SetAlpha(v) self.alpha = v end end
+SipCheck.RegisterDisplay("Test", function(adv)
+    got = adv; calls = calls + 1
+    if adv and adv.kind == "CHECK" then SipCheck.ApplyVerdict(adv, word.drink, word.ok) end
+    return accept and adv ~= nil
+end)
+check(SipCheck.API == 2 and SipCheck.COLORS.DRINK and SipCheck.COLORS.OK, "API 2 with word colours")
 W.mana = 1000
 W.units.target = Mob(9001, "Kobold Geomancer")
 W.fire("PLAYER_TARGET_CHANGED")
-check(got and got.kind == "OK" and got.estimate == 300 and got.kills == 3 and got.text:find("~300 mana"),
-    "display got OK ~300 (3 kills): " .. tostring(got and got.text))
+check(got and got.kind == "CHECK" and got.estimate == 300 and got.kills == 3 and got.text:find("~300 mana"),
+    "display got CHECK ~300 (3 kills): " .. tostring(got and got.text))
+check(W.Reveal(word.ok.alpha) == 1 and W.Reveal(word.drink.alpha) == 0, "ApplyVerdict: OK at full mana")
 check(not W.indicator.shown, "own box hidden while the other addon shows it")
+W.mana = 100
+W.fire("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(word.drink.alpha) == 1, "display redone on a mana tick: Drink at 100")
 accept = false
 SipCheck.Refresh()
-check(W.indicator.shown and W.indicator.status.text == "OK", "own box back when the other addon can't show it")
+check(W.indicator.shown and W.Reveal(W.indicator.drink.alpha) == 1, "own box back when the other addon can't show it")
 accept = true
 SipCheck.Refresh()
 W.combat = true; W.fire("PLAYER_REGEN_DISABLED")
@@ -180,18 +244,10 @@ local before = calls
 W.fire("UNIT_POWER_UPDATE", "player"); W.fire("UNIT_POWER_UPDATE", "player")
 check(calls == before, "no display calls on combat mana ticks")
 W.combat = false; W.fire("PLAYER_REGEN_ENABLED"); W.advance(1)
-check(got and got.kind == "OK", "advice back after combat")
-
-print("== Drink sound plays once even when the other addon refreshes first")
-W.mana = 100; W.sounds = 0
-W.fire("UNIT_POWER_UPDATE", "player")
-W.units.target = Mob(9001, "Kobold Geomancer")
-SipCheck.Refresh()                 -- the other addon's target-changed handler ran before ours
-W.fire("PLAYER_TARGET_CHANGED")
-SipCheck.Refresh()
-check(W.sounds == 1 and got.kind == "DRINK", "one sound, advice Drink (sounds: " .. W.sounds .. ")")
+check(got and got.kind == "CHECK", "advice back after combat")
+check(SipCheck.ApplyVerdict({ kind = "LEARNING" }, word.drink, word.ok) == false, "ApplyVerdict refuses advice without a threshold")
 SipCheck.UnregisterDisplay("Test")
-check(W.indicator.shown and W.indicator.status.text == "Drink", "own box shows Drink after unregistering")
+check(W.indicator.shown, "own box shows after unregistering")
 W.mana = 1000; W.fire("UNIT_POWER_UPDATE", "player")
 W.units.target = nil; W.fire("PLAYER_TARGET_CHANGED")
 
@@ -199,6 +255,9 @@ print("== status and slash commands run")
 SlashCmdList.SIPCHECK("status")
 SlashCmdList.SIPCHECK("status kobold")
 SlashCmdList.SIPCHECK("probe")
+local probeLine = W.printed[#W.printed]
+check(probeLine:find("current mana hidden") and probeLine:find("max mana readable") and probeLine:find("shown by the game"),
+    "probe: " .. probeLine)
 SlashCmdList.SIPCHECK("margin 30")
 check(ns.db.settings.margin == 30, "margin set to 30")
 SlashCmdList.SIPCHECK("unlock")

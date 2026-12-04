@@ -6,6 +6,25 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+### Changed
+- **SipCheck works on WoW Forever now.** Forever hides your current mana from addons all the time, not only in
+  combat, so 1.x could never learn anything there. SipCheck no longer reads your mana:
+  - It learns the cost of a kill by adding up the mana cost of every spell you cast in the fight, plus the
+    ones cast in the 6 seconds before the pull (your opener, a totem).
+  - To say Drink or OK, it works out what share of your max mana the target needs and hands that threshold
+    to the game. The game compares it with your hidden mana and shows the right word, so it still turns OK
+    while you drink.
+- The box's second line reads "need 504 of 1100" instead of "have 380, want 504", since your current mana
+  isn't known to SipCheck.
+- `/sc probe` and `/sc status` say what your client lets SipCheck read and how Drink / OK is decided.
+- API 2 for other addons: advice of kind `CHECK` means the game decides. Show both words and call
+  `SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)`. Nate's Toolkit needs 2.3.1 or later for the
+  nameplate line.
+
+### Removed
+- The Drink sound: playing it would mean SipCheck comparing your hidden mana itself.
+- The "is mana hidden in combat" check on your first fight.
+
 ## [1.2.0] - 2026-12-04
 
 First release on CurseForge.

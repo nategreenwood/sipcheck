@@ -9,7 +9,7 @@ Everything needed to put SipCheck on CurseForge. The release automation (`.githu
    [Project fields](#project-fields) below. Paste the [description](#description) with the editor set to
    **Markdown**, and upload `curseforge/logo.png` as the avatar.
 2. **Optional dependency:** on the project's **Relations** tab add **Nate's Toolkit** (project 1851791) as an
-   **Optional Dependency**. With it installed (2.3.0 or later), SipCheck's advice shows under the target's
+   **Optional Dependency**. With it installed (2.3.1 or later), SipCheck's advice shows under the target's
    nameplate.
 3. **Project ID:** done. SipCheck is project **1851980**, and `SipCheck/SipCheck.toc` has
    `## X-Curse-Project-ID: 1851980`, which the release reads.
@@ -53,7 +53,7 @@ The first file needs CurseForge's moderation before it's public, usually within 
 | Game | World of Warcraft |
 | Project type | Addons |
 | Name | SipCheck |
-| Summary | Learns how much mana each mob costs you to kill and tells you before the pull whether to drink first. Built for WoW Forever, where mana is hidden from addons during a fight. |
+| Summary | Learns how much mana each mob costs you to kill and tells you before the pull whether to drink first. Built for WoW Forever, where your mana is hidden from addons. |
 | Primary category | Quests & Leveling |
 | Additional categories | Combat, HUDs, Class |
 | Logo / avatar | `curseforge/logo.png` (512×512, made by `curseforge/make-logo.ps1`) |
@@ -82,11 +82,10 @@ uses mana.
 Target a living enemy out of combat and SipCheck shows one of:
 
 - **OK** (green): your mana covers this mob's usual cost plus your safety margin.
-- **Drink** (red): you'll probably run dry. A sound plays once when you select it, and it turns green while you
-  drink, as soon as you pass the mark.
+- **Drink** (red): you'll probably run dry. It turns to OK while you drink, as soon as you pass the mark.
 - **Learning** (yellow): not enough kills of this mob (or similar mobs) yet to judge.
 
-Each comes with the estimate, for example *~420 mana (8 kills)*, and *have 380, want 504*.
+Each comes with the estimate, for example *~420 mana (8 kills)*, and *need 504 of 1100*.
 
 With **[Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed, the advice sits on one line
 under your target's nameplate. Without it (or when the target has no nameplate on screen) it shows in SipCheck's own
@@ -94,8 +93,8 @@ small box beside the target frame, which you can move anywhere.
 
 ## How it learns
 
-- **Mana per kill:** your mana just before the pull (including your opening cast) minus your mana the moment combat
-  ends.
+- **Mana per kill:** the mana cost of every spell you cast in the fight, including your opener and anything cast in
+  the few seconds before the pull.
 - **Per mob:** an average for each kind of mob. Recent kills count more, so it keeps up as you level and gear up.
 - **Mobs you've never fought** get an estimate from similar ones: same creature type, rank (normal, elite, rare) and
   level compared with yours.
@@ -105,10 +104,10 @@ small box beside the target frame, which you can move anywhere.
 
 ## Built for WoW Forever
 
-Forever hides combat values such as your mana from addons during a fight, and blocks the combat log. SipCheck never
-needs them: it reads your mana just before and just after each fight, and spots kills from the "You have slain"
-messages and the mobs' death state. It tells you on your first fight whether your mana is hidden in combat on your
-client (`/sc probe` checks any time).
+Forever hides your mana from addons and blocks the combat log. SipCheck never needs either. It prices each fight
+from the spells you cast and spots kills from the "You have slain" messages and the mobs' death state. To say Drink
+or OK it hands the game a threshold, and the game compares it with your hidden mana and shows the right word.
+`/sc probe` shows what your client lets SipCheck read.
 
 ## Commands
 
@@ -124,12 +123,13 @@ client (`/sc probe` checks any time).
 
 ## Options
 
-Safety margin, how many kills before it advises, the Drink sound, a chat line for each learned kill, whether to
-learn from multi-mob fights, and lock or reset the box's position.
+Safety margin, how many kills before it advises, a chat line for each learned kill, whether to learn from multi-mob
+fights, and lock or reset the box's position.
 
 ## For addon authors
 
-SipCheck shares its advice: `SipCheck.RegisterDisplay(owner, fn)`, `SipCheck.Refresh()` and `SipCheck.GetAdvice()`.
+SipCheck shares its advice: `SipCheck.RegisterDisplay(owner, fn)`, `SipCheck.Refresh()`, `SipCheck.GetAdvice()` and
+`SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)`.
 See the [README](https://github.com/nategreenwood/sipcheck#for-addon-authors).
 
 ## Feedback

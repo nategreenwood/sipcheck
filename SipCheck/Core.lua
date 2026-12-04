@@ -5,10 +5,12 @@
 -- shown by the client but never compared or used in arithmetic. Every read in this addon goes through Read(),
 -- which turns a secret value (or an error) into nil, so nothing secret is ever compared.
 --
--- How a kill is measured, without the combat log (blocked on Forever):
---   * Mana is read out of combat only. The start value is the last plain reading before the fight, or the one
---     taken when your opening cast began (whichever is higher, so the opener's cost is included). The end value
---     is read the moment combat ends (retried for a second if the client still hides it).
+-- Forever also hides your current mana from addons at all times (only your max mana is readable), so SipCheck never
+-- reads it. How a kill is measured, without the combat log (blocked on Forever):
+--   * Mana spent = the mana cost of every spell you cast in the fight (UNIT_SPELLCAST_SUCCEEDED), plus the ones cast
+--     in the few seconds before combat started (your opener, a totem). Costs come from C_Spell.GetSpellPowerCost,
+--     read after the fight when the client hides them in combat. Mana regenerated during the fight isn't
+--     subtracted: what you want to know is how much mana to start the fight with.
 --   * The mobs in the fight are the one you had targeted when combat started plus any unit (target, focus,
 --     mouseover, soft target, nameplates) that has you on its threat list or is targeting you.
 --   * A mob counts as killed when a unit showing it is seen dead (UnitIsDead), when the client reports its death
@@ -24,13 +26,12 @@ ns.DEFAULTS = {
     margin = 20,        -- safety margin: % on top of the expected cost
     minKills = 3,       -- kills of a mob (or of similar mobs) before giving a Drink / OK verdict
     multi = "split",    -- fights with several kills: "split" the mana evenly, or "skip" them
-    sound = true,       -- play a sound when a newly selected target shows Drink
     report = true,      -- print one chat line per learned kill
     locked = true,      -- indicator position locked (click-through)
 }
 local SMOOTH = 0.25     -- weight of the newest kill once a mob has 4+ kills (exponential moving average)
 local MAX_SPLIT = 4     -- fights with more kills than this are not recorded
-local CAST_WINDOW = 8   -- seconds an out-of-combat "cast started" mana reading stays valid as the fight's start
+local CAST_WINDOW = 6   -- casts this many seconds before combat starts count towards the fight (opener, totems)
 
 ---------------------------------------------------------------------------
 -- Secret-safe reads
@@ -60,12 +61,51 @@ ns.Read = Read
 
 local MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
 
--- current, max mana; nil when hidden.
+-- current, max mana; nil when hidden (on WoW Forever the current value is always hidden).
 function ns.ManaNow()
     local cur = Read(UnitPower, "player", MANA)
     local max = Read(UnitPowerMax, "player", MANA)
     if type(cur) ~= "number" or type(max) ~= "number" then return nil end
     return cur, max
+end
+
+-- max mana, or nil when hidden or zero.
+function ns.MaxMana()
+    local max = Read(UnitPowerMax, "player", MANA)
+    if type(max) ~= "number" or max <= 0 then return nil end
+    return max
+end
+
+-- Mana cost of a spell, or nil when the client hides it right now and it hasn't been seen before. Costs are
+-- remembered, so a spell first cast in combat (cost hidden) is priced from an earlier or later reading.
+local costCache = {}
+function ns.ManaCost(spellID)
+    spellID = Plain(spellID)
+    if type(spellID) ~= "number" then return nil end
+    local getter = (C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost
+    local ok, costs = pcall(getter, spellID)
+    costs = ok and Plain(costs) or nil
+    if type(costs) == "table" then
+        local total, readable = 0, true
+        for _, c in ipairs(costs) do
+            if type(c) == "table" then
+                local kind, pname = Plain(c.type), Plain(c.name)
+                if kind == MANA or pname == "MANA" then
+                    -- costs that only apply with an aura you don't have (e.g. a talent's proc) don't count
+                    local aura, has = Plain(c.requiredAuraID), Plain(c.hasRequiredAura)
+                    if not (type(aura) == "number" and aura ~= 0 and has == false) then
+                        local v = Plain(c.cost)
+                        if type(v) == "number" then total = total + v else readable = false end
+                    end
+                end
+            end
+        end
+        if readable then
+            costCache[spellID] = total
+            return total
+        end
+    end
+    return costCache[spellID]
 end
 
 function ns.InCombat()
@@ -86,13 +126,13 @@ end
 --   npcs   = { [npcID] = { name, ctype, class, level, n, avg, last, t } },
 --   groups = { ["Beast|normal|+1"] = { n, avg, last, t }, ["*|normal|+1"] = ... },  -- fallbacks
 --   names  = { [mob name] = npcID },  -- lets a mob be recognised by name when its GUID is hidden
---   probe  = { secret = bool, when = "..." },  -- was mana readable in your last fight?
 -- }
 
 local function InitDB()
     if type(SipCheckDB) ~= "table" then SipCheckDB = {} end
     local db = SipCheckDB
-    db.version = 1
+    db.version = 2
+    db.probe = nil -- 1.x kept a "mana readable in combat" probe here; 2.0 doesn't read mana
     if type(db.settings) ~= "table" then db.settings = {} end
     for k, v in pairs(ns.DEFAULTS) do
         if db.settings[k] == nil then db.settings[k] = v end
@@ -235,30 +275,46 @@ end
 ---------------------------------------------------------------------------
 
 local fight      -- the fight in progress
-local finishing  -- a fight that just ended, waiting for a readable mana value
+local finishing  -- a fight that just ended, waiting for its spell costs to be readable
 local ticker
-local pre = {}   -- out-of-combat mana: .mana (latest reading), .cast/.castT (reading when a cast started)
+local recent = {} -- your casts out of combat, newest last: { id = spellID, t = GetTime(), guid = castGUID }
 local lastTarget -- { d = Identify result, at = GetTime() } for the last living mob targeted out of combat
 
 local function Active() return fight or finishing end
 
-local function Snapshot()
-    if ns.InCombat() then return end
-    local cur = ns.ManaNow()
-    if cur then pre.mana = cur end
+local function AddCast(f, id, guid)
+    if guid then
+        if f.guids[guid] then return end
+        f.guids[guid] = true
+    end
+    f.casts[#f.casts + 1] = id
 end
 
-local function CastSnapshot()
-    if ns.InCombat() then return end
-    local cur = ns.ManaNow()
-    if cur then pre.cast, pre.castT = cur, GetTime() end
+-- A spell you cast (UNIT_SPELLCAST_SUCCEEDED). In a fight it counts towards the fight; out of combat it is kept
+-- for a few seconds in case a fight starts (the opener lands, the totem pulls).
+local function OnCast(guid, spellID)
+    spellID = Plain(spellID)
+    if type(spellID) ~= "number" then return end
+    guid = Plain(guid)
+    if type(guid) ~= "string" then guid = nil end
+    ns.ManaCost(spellID) -- remember its cost while it's readable
+    if fight then
+        AddCast(fight, spellID, guid)
+        return
+    end
+    local now = GetTime()
+    recent[#recent + 1] = { id = spellID, t = now, guid = guid }
+    while recent[1] and now - recent[1].t > CAST_WINDOW do table.remove(recent, 1) end
 end
 
-local function StartMana()
-    local best = ns.ManaNow() -- usually hidden by now, but use it when it isn't
-    if pre.mana then best = math.max(best or 0, pre.mana) end
-    if pre.cast and GetTime() - pre.castT <= CAST_WINDOW then best = math.max(best or 0, pre.cast) end
-    return best
+-- Total mana cost of the fight's casts, and how many casts couldn't be priced.
+local function FightCost(f)
+    local total, missing = 0, 0
+    for _, id in ipairs(f.casts) do
+        local c = ns.ManaCost(id)
+        if c then total = total + c else missing = missing + 1 end
+    end
+    return total, missing
 end
 
 local function Merge(m, d)
@@ -390,9 +446,9 @@ local function Skip(why)
     ns.Debug("fight not learned: " .. why)
 end
 
-local function Resolve(f, endMana)
+local function Resolve(f, spent, missing)
     if Read(UnitIsDeadOrGhost, "player") == true then return Skip("you died") end
-    if not f.start or not endMana then return Skip("your mana couldn't be read before or after the fight") end
+    if missing > 0 then return Skip("the mana cost of " .. missing .. " spell(s) couldn't be read") end
     Scan(f)
     ApplyDeaths(f)
     local dead, alive = {}, 0
@@ -410,33 +466,26 @@ local function Resolve(f, endMana)
     if #dead > 1 and ns.db.settings.multi == "skip" then return Skip(#dead .. " mobs killed (multi-mob fights off)") end
     if #dead > MAX_SPLIT then return Skip(#dead .. " mobs killed at once") end
 
-    local spent = math.max(0, f.start - endMana)
     local share = spent / #dead
+    local casts = #f.casts
     for _, m in ipairs(dead) do
         local rec = Learn(m, share)
         if ns.db.settings.report then
             local split = #dead > 1 and (" (split " .. #dead .. " ways)") or ""
-            ns.Say(string.format("%s: %d mana%s. Average ~%d (%d kill%s).", m.name or "unknown mob",
-                math.floor(share + 0.5), split, math.floor(rec.avg + 0.5), rec.n, rec.n == 1 and "" or "s"))
+            ns.Say(string.format("%s: %d mana%s, %d cast%s. Average ~%d (%d kill%s).", m.name or "unknown mob",
+                math.floor(share + 0.5), split, casts, casts == 1 and "" or "s", math.floor(rec.avg + 0.5), rec.n,
+                rec.n == 1 and "" or "s"))
         end
     end
 end
 
-local function ProbeCombatMana()
-    if not ns.InCombat() then return end
-    local ok, v = pcall(UnitPower, "player", MANA)
-    local secret = not ok or IsSecret(v)
-    local first = ns.db.probe == nil
-    ns.db.probe = { secret = secret, when = date("%Y-%m-%d %H:%M") }
-    if first then
-        ns.Say(secret and "in combat your mana is hidden from addons, so it is read just before and after each fight."
-            or "your mana is readable in combat on this client.")
-    end
-end
-
 local function BeginFight()
-    fight = { start = StartMana(), t = GetTime(), mobs = {}, deaths = {}, slain = {} }
-    pre.cast = nil
+    fight = { t = GetTime(), mobs = {}, deaths = {}, slain = {}, casts = {}, guids = {} }
+    local now = GetTime()
+    for _, c in ipairs(recent) do
+        if now - c.t <= CAST_WINDOW then AddCast(fight, c.id, c.guid) end
+    end
+    wipe(recent)
     local d = ns.Describe("target")
     if not d and lastTarget and Read(UnitExists, "target") == true and GetTime() - lastTarget.at < 30 then
         d = lastTarget.d -- in combat the target may already be unreadable: use what was seen just before
@@ -448,7 +497,6 @@ local function BeginFight()
     Scan(fight)
     if ticker then ticker:Cancel() end
     ticker = C_Timer.NewTicker(0.5, function() if fight then Scan(fight) end end)
-    C_Timer.After(1.5, ProbeCombatMana)
 end
 
 local function EndFight()
@@ -460,11 +508,10 @@ local function EndFight()
     local tries = 0
     local function Try()
         tries = tries + 1
-        local cur = ns.ManaNow()
-        if cur then pre.mana = cur end
-        if cur or tries >= 10 or fight then
+        local spent, missing = FightCost(f) -- costs hidden in combat may take a moment to become readable
+        if missing == 0 or tries >= 10 or fight then
             if finishing == f then finishing = nil end
-            Resolve(f, cur)
+            Resolve(f, spent, missing)
             if ns.UpdateAdvice then ns.UpdateAdvice() end
         else
             C_Timer.After(0.2, Try)
@@ -493,8 +540,7 @@ for _, e in ipairs({
 end
 ev:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
 ev:RegisterUnitEvent("UNIT_MAXPOWER", "player")
-ev:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
-ev:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
+ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 -- not every client has these; registering a missing event raises an error
 pcall(ev.RegisterEvent, ev, "UNIT_DIED")
 pcall(ev.RegisterEvent, ev, "PARTY_KILL")
@@ -516,17 +562,16 @@ ev:SetScript("OnEvent", function(_, event, ...)
 
     if event == "PLAYER_LOGIN" then
         CheckManaUser()
-        Snapshot()
         if ns.InitUI then ns.InitUI() end
     elseif event == "PLAYER_ENTERING_WORLD" then
         C_Timer.After(3, function()
             CheckManaUser()
             if not ns.hasMana then
                 ns.Debug("this character has no mana: nothing to learn.")
-            elseif not ns.InCombat() and not ns.ManaNow() then
-                ns.Say("your mana can't be read even out of combat on this client, so SipCheck can't learn or advise.")
+            elseif not ns.ManaNow() and not (ns.GateSupported and ns.GateSupported()) then
+                ns.Say("this client hides your mana and can't compare it for SipCheck, so it shows what each mob "
+                    .. "costs without saying Drink or OK.")
             end
-            Snapshot()
             if ns.UpdateAdvice then ns.UpdateAdvice() end
         end)
     elseif event == "PLAYER_REGEN_DISABLED" then
@@ -541,16 +586,16 @@ ev:SetScript("OnEvent", function(_, event, ...)
         else
             local d = ns.Describe("target")
             lastTarget = d and { d = d, at = GetTime() } or nil
-            Snapshot()
             if finishing then Observe("target", finishing) end
         end
         if ns.UpdateAdvice then ns.UpdateAdvice(true) end
     elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then
-        Snapshot()
+        -- the value is hidden, but the game's Drink / OK comparison has to be redone
         if event == "UNIT_MAXPOWER" then CheckManaUser() end
         if ns.UpdateAdvice then ns.UpdateAdvice() end
-    elseif event == "UNIT_SPELLCAST_SENT" or event == "UNIT_SPELLCAST_START" then
-        CastSnapshot()
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local _, guid, spellID = ...
+        OnCast(guid, spellID)
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         if Active() then Observe("mouseover") end
     elseif event == "UNIT_HEALTH" or event == "UNIT_THREAT_LIST_UPDATE"

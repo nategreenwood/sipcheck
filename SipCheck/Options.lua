@@ -113,32 +113,31 @@ local function Build()
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
     sub:SetWidth(560)
     sub:SetJustifyH("LEFT")
-    sub:SetText("Learns how much mana each mob costs you to kill, then says Drink or OK when you target the next one. "
-        .. "Data is saved per character. /sc status lists what it has learned.")
+    sub:SetText("Learns how much mana each mob costs you to kill (from the spells you cast), then says Drink or OK "
+        .. "when you target the next one. Data is saved per character. /sc status lists what it has learned.")
 
     Check(-64, "Enabled", "enabled", "Learn from fights and show the indicator.")
     Slider(-110, "Safety margin", "margin", 0, 100, 5, function(v) return v .. "%" end,
         "Mana wanted on top of the expected cost before it says OK.")
     Slider(-172, "Kills before advising", "minKills", 1, 10, 1, function(v) return tostring(v) end,
         "Until then the indicator says Learning.")
-    Check(-236, "Play a sound when a target shows Drink", "sound", "Once per target, when you select it.")
-    Check(-276, "Report each learned kill in chat", "report", "One line per kill with the new average.")
-    local multi = Check(-316, "Learn from fights with several kills", "multi", "The mana is split evenly between "
+    Check(-236, "Report each learned kill in chat", "report", "One line per kill with the new average.")
+    local multi = Check(-276, "Learn from fights with several kills", "multi", "The mana is split evenly between "
         .. "the mobs that died. Off: those fights are not recorded.")
     multi:SetScript("OnClick", function(self) S().multi = self:GetChecked() and "split" or "skip" end)
     function multi:Refresh() self:SetChecked(S().multi ~= "skip") end
-    Check(-356, "Lock indicator position", "locked", "Untick to drag the indicator somewhere else.",
+    Check(-316, "Lock indicator position", "locked", "Untick to drag the indicator somewhere else.",
         function() ns.SetLocked(S().locked) end)
 
-    Button(16, -404, "Reset position", function()
+    Button(16, -364, "Reset position", function()
         S().point = nil
         ns.PlaceFrame()
     end)
-    Button(176, -404, "Reset learned data", function() StaticPopup_Show("SIPCHECK_RESET") end)
-    Button(336, -404, "Print status", function() ns.PrintStatus() end)
+    Button(176, -364, "Reset learned data", function() StaticPopup_Show("SIPCHECK_RESET") end)
+    Button(336, -364, "Print status", function() ns.PrintStatus() end)
 
     local where = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    where:SetPoint("TOPLEFT", 16, -444)
+    where:SetPoint("TOPLEFT", 16, -404)
     where:SetWidth(560)
     where:SetJustifyH("LEFT")
     controls[#controls + 1] = { Refresh = function()
@@ -188,6 +187,13 @@ local function RelText(rel)
     return math.abs(n) .. (n > 0 and " above" or " below")
 end
 
+-- How Drink / OK gets decided on this client.
+function ns.VerdictMode()
+    if ns.ManaNow() then return "decided by SipCheck (your mana is readable)" end
+    if ns.GateSupported() and ns.MaxMana() then return "shown by the game (your mana is hidden from addons)" end
+    return "not available on this client, costs only"
+end
+
 function ns.PrintStatus(filter)
     local db, s = ns.db, ns.db.settings
     filter = filter and filter ~= "" and filter:lower() or nil
@@ -204,10 +210,7 @@ function ns.PrintStatus(filter)
 
     ns.Say(string.format("%s, margin %d%%, advice after %d kills, multi-mob fights %s.",
         s.enabled and "on" or "|cffff6060off|r", s.margin, s.minKills, s.multi == "skip" and "skipped" or "split"))
-    local cur, max = ns.ManaNow()
-    print(string.format("  Your mana: %s. In combat: %s.", cur and (cur .. " / " .. max) or "unreadable right now",
-        db.probe and (db.probe.secret and "hidden (secret), read before/after fights" or "readable")
-            .. " (checked " .. db.probe.when .. ")" or "not checked yet (enter a fight)"))
+    print("  Max mana: " .. (ns.MaxMana() or "hidden") .. ". Drink / OK: " .. ns.VerdictMode() .. ".")
     if #mobs == 0 then
         print(filter and "  No learned mobs match that name." or "  No mobs learned yet: kill something.")
     end
@@ -246,7 +249,7 @@ local HELP = {
     "/sc margin <0-100> - safety margin in %",
     "/sc unlock | lock - move the indicator",
     "/sc reset - forget learned data (asks first)",
-    "/sc probe - can your mana be read right now?",
+    "/sc probe - what this client lets SipCheck read",
     "/sc debug - explain why a fight was not learned",
 }
 
@@ -281,9 +284,13 @@ SlashCmdList.SIPCHECK = function(msg)
     elseif cmd == "reset" then
         StaticPopup_Show("SIPCHECK_RESET")
     elseif cmd == "probe" then
-        local ok, v = pcall(UnitPower, "player", (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0)
-        local state = not ok and "error" or (ns.IsSecret(v) and "hidden (secret)" or ("readable: " .. tostring(v)))
-        ns.Say((ns.InCombat() and "in combat" or "out of combat") .. ", your mana is " .. state .. ".")
+        local mana = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+        local function State(fn)
+            local ok, v = pcall(fn, "player", mana)
+            return not ok and "error" or (ns.IsSecret(v) and "hidden" or ("readable (" .. tostring(v) .. ")"))
+        end
+        ns.Say(string.format("%s: current mana %s, max mana %s. Drink / OK: %s.",
+            ns.InCombat() and "in combat" or "out of combat", State(UnitPower), State(UnitPowerMax), ns.VerdictMode()))
     elseif cmd == "debug" then
         ns.db.debug = not ns.db.debug
         ns.Say("debug messages " .. (ns.db.debug and "on." or "off."))

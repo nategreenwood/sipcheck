@@ -8,16 +8,17 @@ drink first.
  ┌──────────────────────┐
  │        Drink         │   red: not enough mana for this mob plus your margin
  │ ~420 mana (8 kills)  │   green "OK": go ahead
- │ have 380, want 504   │   yellow "Learning": too few kills to judge yet
+ │  need 504 of 1100    │   yellow "Learning": too few kills to judge yet
  └──────────────────────┘
 ```
 
 ## How it works
 
-- **Measuring a kill.** Your mana is read just before the fight (the last reading out of combat, or the reading
-  taken when your opening cast began, so the opener counts) and again the moment combat ends. The difference is
-  the cost of the fight. It's measured out of combat because WoW Forever hides your mana from addons during a
-  fight (SipCheck checks this on your first fight and tells you; `/sc probe` shows it any time).
+- **Measuring a kill.** WoW Forever hides your current mana from addons at all times (only your max mana is
+  readable), so SipCheck never reads it. Instead it adds up the mana cost of every spell you cast in the fight,
+  plus the ones cast in the 6 seconds before combat started (your opener, a totem). Costs come from the game's
+  spell data and are read after the fight if the client hides them during it. Mana you regenerate during the
+  fight isn't subtracted: the question is how much mana to start the fight with.
 - **Which mobs were in the fight.** The mob you had targeted when combat started, plus any unit you can see
   (target, focus, mouseover, nameplates) that has you on its threat list or is targeting you.
 - **Which mobs died.** A unit seen dead, the `You have slain X!` / `X dies.` combat messages, and the client's
@@ -35,13 +36,16 @@ drink first.
   follow you as you level and gear up.
 - **Advice.** When you target a living mob you can attack, out of combat: OK if your mana ≥ expected cost ×
   (1 + margin); Drink otherwise; Learning while the mob (and similar mobs) have fewer kills than the minimum.
-  If the cost plus margin is more than your whole mana bar and you're full, it says "OK (full)" in orange.
-  Data is saved per character.
+  SipCheck can't make that comparison itself, because your mana is hidden from it. It works out what share of
+  your max mana the mob needs and gives the game a step curve at that share. The game evaluates the curve
+  against your hidden mana (`UnitPowerPercent`), and the result only goes to the words' visibility: "Drink"
+  shows below the share, "OK" from it up. It updates as your mana changes, so it flips to OK while you drink.
+  A mob that costs more than about a full bar shows OK only when you're full. Data is saved per character.
 
 ## Where the advice shows
 
 - **With [Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed: one line under your target's
-  nameplate, e.g. **Drink** ~420 mana (8 kills). Enemy nameplates must be on (V). If the target has no nameplate
+  nameplate, e.g. **Drink** ~420 mana (8 kills) (Nate's Toolkit 2.3.1 or later). Enemy nameplates must be on (V). If the target has no nameplate
   on screen, or you untick "SipCheck mana advice under your target" on Nate's Toolkit's Nameplates tab, SipCheck's
   own box shows instead.
 - **Without it:** SipCheck's own box, beside the target frame until you move it (`/sc unlock`).
@@ -49,14 +53,20 @@ drink first.
 ### For addon authors
 
 ```lua
--- fn(advice) runs whenever the advice may have changed. advice is nil when nothing should show, otherwise
--- { kind = "DRINK"|"OK"|"TIGHT"|"LEARNING"|"UNKNOWN", title = "Drink", text = "~420 mana (8 kills)",
---   detail = "have 380, want 504", r, g, b, estimate, kills, similar, learning, mana, maxMana, want, name, npc }.
+-- fn(advice) runs whenever the advice may have changed, including every mana tick out of combat. advice is nil
+-- when nothing should show, otherwise { kind, title, text = "~420 mana (8 kills)", detail = "need 504 of 1100",
+--   r, g, b, estimate, kills, similar, learning, want, maxMana, threshold, tight, name, npc }.
+-- kind "CHECK" (WoW Forever): the game decides. Put two words, "Drink" and "OK", in the same spot (colours in
+--   SipCheck.COLORS) and call SipCheck.ApplyVerdict(advice, drinkRegion, okRegion): it sets their alpha from the
+--   game's comparison with your hidden mana. Never read those alphas back; they are secret.
+-- kind "DRINK" / "OK" / "TIGHT" (clients where mana is readable), "LEARNING", "COST": title says it.
 -- Return true if you showed it (SipCheck hides its box), false to let SipCheck's box show it.
 SipCheck.RegisterDisplay("MyAddon", fn)
 SipCheck.Refresh()    -- ask for the advice again (say, your frame for the target just appeared)
 SipCheck.GetAdvice()  -- the last advice handed out
 ```
+
+`SipCheck.API` is 2 (1.x was 1: its advice always carried the verdict in `title`).
 
 Register at `PLAYER_LOGIN` (or when SipCheck's `ADDON_LOADED` fires), since either addon may load first.
 
@@ -70,7 +80,7 @@ Register at `PLAYER_LOGIN` (or when SipCheck's `ADDON_LOADED` fires), since eith
 | `/sc margin 25` | Safety margin in % (default 20) |
 | `/sc unlock` / `/sc lock` | Drag the indicator somewhere else |
 | `/sc reset` | Forget everything learned on this character (asks first) |
-| `/sc probe` | Says whether your mana can be read right now |
+| `/sc probe` | What this client lets SipCheck read (current mana, max mana) and how Drink / OK is decided |
 | `/sc debug` | Chat line explaining each fight that wasn't learned |
 
 ## Install
@@ -94,8 +104,9 @@ node tests/run.js tests/harness.lua tests/scenarios.lua SipCheck
 node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../natestoolkit/NatesToolkit
 ```
 
-The first is a Lua 5.1 syntax check. The second runs fights against a mocked WoW API (with mana, names, GUIDs
-and threat hidden in combat, and with them readable) and checks what gets learned and what the indicator says.
+The first is a Lua 5.1 syntax check. The second runs fights against a mocked WoW API (current mana always hidden
+as on Forever; names, GUIDs, threat and spell costs hidden in combat, and readable) and checks what gets learned
+and what the indicator says. The mock's secret values raise an error on any comparison or arithmetic.
 The mock is only as right as its guesses about the real client, so it doesn't replace testing in game.
 
 ## Releasing
@@ -109,21 +120,24 @@ CurseForge setup, the release steps and the listing text are in [curseforge/list
 - If Forever hides mob names and GUIDs in combat, an add you never land the killing blow on (a pet kill, say)
   can't be told apart from other players' kills nearby, so its mana is counted against the mob you pulled. An
   add that runs off alive in that case isn't noticed either.
-- Mana you regain during the fight (potions, Evocation, regen ticks) lowers the measured cost. That's usually
-  what you want to know (net mana), but a fight where you used a potion will look cheap.
+- Mana you regain during the fight (regen, potions, Evocation) isn't counted, and neither are costs a proc
+  waived (a free cast from Clearcasting still counts at full price). Both make the estimate a little high, which
+  errs on the side of drinking.
+- Mana spent without casting a spell (an item's on-use effect, say) isn't seen.
+- The Drink sound from 1.x is gone: deciding to play it would mean comparing your hidden mana in Lua.
 - Characters without mana (warriors, rogues) get nothing; druids are measured on their mana bar.
 
 ## In-game test checklist
 
 1. Fully restart WoW, then check SipCheck is ticked in the AddOns list. `/sc` opens the options panel.
-2. `/sc probe` out of combat: "your mana is readable: N".
+2. `/sc probe` out of combat: "current mana hidden, max mana readable (N). Drink / OK: shown by the game".
 3. Target a mob you've never fought: the indicator appears beside the target frame saying **Learning** /
    "no kills yet". Enter combat: it hides. Target a friendly NPC or a corpse: it hides.
-4. Kill a mob solo. On your first fight a chat line says whether mana is hidden in combat. After the kill:
-   "<Mob>: N mana. Average ~N (1 kill)". Check N against your mana bar before and after.
+4. Kill a mob solo. After the kill: "<Mob>: N mana, K casts. Average ~N (1 kill)". Check N against the costs
+   of the spells you cast (spell tooltips).
 5. Kill two more of the same mob: the indicator now says **OK** or **Drink** with "~N mana (3 kills)".
-6. Spend mana until it says **Drink** (a sound plays once when you target it), then drink: it turns **OK**
-   while you're still drinking, once you pass the "want" number.
+6. Spend mana until it says **Drink**, then drink: it turns **OK** while you're still drinking, once your bar
+   passes the "need N of M" mark. Only one of the two words is ever visible.
 7. Target a different mob of the same type and level: it shows an estimate from "similar mobs".
 8. `/sc debug`, then pull a mob and run away until combat drops: "fight not learned: ... still alive".
 9. Pull two mobs and kill both: two chat lines with "(split 2 ways)". In the options untick "Learn from
