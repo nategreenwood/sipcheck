@@ -11,5 +11,13 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 $zip = Join-Path $dist "SipCheck-$version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
-Compress-Archive -Path $addon -DestinationPath $zip
+# Stage a copy so the license travels inside the addon folder (MIT asks for it with every copy)
+$stage = Join-Path $dist 'stage'
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item $addon (Join-Path $stage 'SipCheck') -Recurse
+Copy-Item (Join-Path $root 'LICENSE') (Join-Path (Join-Path $stage 'SipCheck') 'LICENSE.txt')
+
+Compress-Archive -Path (Join-Path $stage 'SipCheck') -DestinationPath $zip
+Remove-Item $stage -Recurse -Force
 Write-Host "Built $zip"

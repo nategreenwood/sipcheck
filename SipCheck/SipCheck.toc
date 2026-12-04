@@ -3,6 +3,8 @@
 ## Notes: Learns how much mana each mob costs you to kill and tells you before the pull whether to drink first. /sc
 ## Version: 1.0.0
 ## Author: Nate
+## X-License: MIT
+## X-Website: https://github.com/nategreenwood/sipcheck
 ## IconTexture: Interface\Icons\INV_Drink_07
 ## SavedVariablesPerCharacter: SipCheckDB
 ## AddonCompartmentFunc: SipCheck_OnAddonCompartmentClick

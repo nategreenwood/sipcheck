@@ -101,3 +101,7 @@ The mock is only as right as its guesses about the real client, so it doesn't re
 10. `/sc unlock`, drag the indicator, `/sc lock`, `/reload`: it stays where you put it.
 11. `/sc margin 50` and `/sc status`: the margin shows 50% and your learned mobs are listed.
 12. `/sc reset`, accept: `/sc status` says no mobs learned.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
