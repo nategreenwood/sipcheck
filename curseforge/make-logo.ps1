@@ -9,7 +9,8 @@
 #   goblet-gold   the goblet in gold with sparkles
 #   flute         a tall flute glass with sparkles
 #   potion-round  a squat round potion bottle with gold straps, collar and cork
-#   potion-pyramid a pyramid flask with gold edges, a patterned gold base and a gold stopper (the chosen logo)
+#   potion-pyramid a pyramid flask of glowing mana in Nate's Toolkit's style: three-layer gold lines, a light
+#                  beam inside, a glowing lens under it and NTK's star on the stopper (the chosen logo)
 #   drop, flask   early drafts (drop has a check; flask has none)
 param(
     [ValidateSet('goblet', 'goblet-gold', 'flute', 'potion-round', 'potion-pyramid', 'drop', 'flask')]
@@ -102,6 +103,39 @@ function Motes() {
         $r = 3 + $rnd.NextDouble() * 6
         $g.FillEllipse((Brush (60 + $rnd.Next(80)) 90 180 255), $c + [Math]::Cos($a) * $d - $r, $c + [Math]::Sin($a) * $d - $r, $r * 2, $r * 2)
     }
+}
+
+# Gold line in the ring's three layers: dark edge, gold body, pale core.
+function GoldLines($path, $w) {
+    $g.DrawPath((Pen 255 120 70 10 $w), $path)
+    $g.DrawPath((Pen 255 255 200 70 ($w * 0.5)), $path)
+    $g.DrawPath((Pen 255 255 245 200 ([Math]::Max(2, $w * 0.14))), $path)
+}
+
+# Nate's Toolkit's four-point star with its warm glow.
+function Spark($x, $y, $r) {
+    for ($i = 0; $i -lt 8; $i++) {
+        $gr = $r * 1.1 - $i * $r * 0.1
+        $g.FillEllipse((Brush (10 + $i * 6) 255 230 140), $x - $gr, $y - $gr, $gr * 2, $gr * 2)
+    }
+    $k = $r * 0.22
+    $g.FillPolygon((Brush 255 255 250 220), [System.Drawing.PointF[]]@(
+        (P $x ($y - $r)), (P ($x + $k) ($y - $k)), (P ($x + $r) $y), (P ($x + $k) ($y + $k)),
+        (P $x ($y + $r)), (P ($x - $k) ($y + $k)), (P ($x - $r) $y), (P ($x - $k) ($y - $k))))
+}
+
+# The check badge with a gold rim like the ring.
+function GoldCheck($x, $y, $r) {
+    for ($i = 0; $i -lt 6; $i++) {
+        $gr = $r + 18 - $i * 3
+        $g.FillEllipse((Brush (8 + $i * 4) 120 255 120), $x - $gr, $y - $gr, $gr * 2, $gr * 2)
+    }
+    $g.FillEllipse((VGradient ($y - $r) ($y + $r) (Color 255 120 230 110) (Color 255 25 125 40)), $x - $r, $y - $r, $r * 2, $r * 2)
+    $rim = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $rim.AddEllipse([single]($x - $r), [single]($y - $r), [single]($r * 2), [single]($r * 2))
+    GoldLines $rim 10
+    $g.DrawLines((Pen 255 255 255 255 ($r * 0.26)), [System.Drawing.PointF[]]@(
+        (P ($x - $r * 0.42) ($y + $r * 0.02)), (P ($x - $r * 0.1) ($y + $r * 0.36)), (P ($x + $r * 0.46) ($y - $r * 0.33))))
 }
 
 # Liquid inside a shape: clip, fill below the level, add a lighter surface ellipse.
@@ -209,31 +243,51 @@ switch ($Style) {
         Check ($c + 112) ($c + 108) 44
     }
     'potion-pyramid' {
-        Motes
-        $apexY = $c - 85; $baseY = $c + 92; $half = 115
+        # Drawn in Nate's Toolkit's language: glowing light instead of flat fills, gold lines in the ring's
+        # three layers (dark, gold, pale core), a glowing lens under it and NTK's four-point star on top.
+        $apexY = $c - 78; $baseY = $c + 100; $half = 112; $neck = 20
         $body = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $body.AddPolygon([System.Drawing.PointF[]]@((P ($c - 22) $apexY), (P ($c + 22) $apexY), (P ($c + $half) $baseY), (P ($c - $half) $baseY)))
-        $g.FillPath((Brush 70 160 200 255), $body)
-        Liquid $body ($c + 5) ($c - $half) ($half * 2) $baseY
-        # facet line down the middle for a cut-glass look
-        $g.DrawLine((Pen 90 220 240 255 3), $c, $apexY + 4, $c, $baseY)
-        $g.FillPolygon((Brush 90 255 255 255), [System.Drawing.PointF[]]@((P ($c - 18) ($apexY + 12)), (P ($c - 8) ($apexY + 12)), (P ($c - 70) ($baseY - 30)), (P ($c - 92) ($baseY - 30))))
-        $g.DrawPath((GoldPen 14), $body)
-        $g.DrawPath((Pen 255 250 205 100 7), $body)
-        # patterned gold base
-        $g.FillRectangle((Gold ($baseY - 6) ($baseY + 34)), $c - $half - 12, $baseY - 6, ($half + 12) * 2, 38)
-        $g.DrawRectangle((GoldPen 4), $c - $half - 12, $baseY - 6, ($half + 12) * 2, 38)
-        for ($x = $c - $half - 8; $x -lt $c + $half + 10; $x += 28) {
-            $g.FillPolygon((Brush 200 120 70 15), [System.Drawing.PointF[]]@((P $x ($baseY + 26)), (P ($x + 9) ($baseY + 4)), (P ($x + 18) ($baseY + 26))))
+        $body.AddPolygon([System.Drawing.PointF[]]@((P ($c - $neck) $apexY), (P ($c + $neck) $apexY), (P ($c + $half) $baseY), (P ($c - $half) $baseY)))
+        # soft blue glow around the flask
+        for ($i = 0; $i -lt 10; $i++) { $g.DrawPath((Pen (5 + $i) 90 170 255 (44 - $i * 4)), $body) }
+        # glowing lens under the flask, as under NTK's beam
+        for ($i = 0; $i -lt 10; $i++) {
+            $lw = 300 - $i * 18; $lh = 46 - $i * 3
+            $g.FillEllipse((Brush (14 + $i * 12) (80 + $i * 12) (180 + $i * 6) 255), $c - $lw / 2, $baseY + 14 - $lh / 2, $lw, $lh)
         }
-        # gold stopper
-        $g.FillRectangle((Gold ($apexY - 52) $apexY), $c - 22, $apexY - 46, 44, 48)
-        $g.DrawRectangle((GoldPen 3), $c - 22, $apexY - 46, 44, 48)
-        $g.FillRectangle((Gold ($apexY - 68) ($apexY - 44)), $c - 32, $apexY - 66, 64, 22)
-        $g.DrawRectangle((GoldPen 3), $c - 32, $apexY - 66, 64, 22)
-        Sparkle ($c + 95) ($c - 120) 18 240
-        Sparkle ($c - 120) ($c - 60) 13 220
-        Check ($c + 116) ($c + 30) 42
+        # dark glass, then liquid that glows from the surface down to deep blue
+        $g.FillPath((Brush 150 10 22 48), $body)
+        $level = $c + 8
+        $state = $g.Save()
+        $g.SetClip($body)
+        $g.FillRectangle((VGradient $level $baseY (Color 255 170 225 255) (Color 255 25 95 210)), $c - $half, $level, $half * 2, $baseY - $level + 2)
+        # NTK-style beam: tapered light rising from the base, a white core inside a blue glow
+        $beam = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $beam.AddPolygon([System.Drawing.PointF[]]@((P ($c - 9) $apexY), (P ($c + 9) $apexY), (P ($c + 44) $baseY), (P ($c - 44) $baseY)))
+        $g.FillPath((VGradient $apexY $baseY (Color 120 235 245 255) (Color 200 120 200 255)), $beam)
+        $core = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $core.AddPolygon([System.Drawing.PointF[]]@((P ($c - 3) $apexY), (P ($c + 3) $apexY), (P ($c + 13) $baseY), (P ($c - 13) $baseY)))
+        $g.FillPath((VGradient $apexY $baseY (Color 230 255 255 255) (Color 255 245 250 255)), $core)
+        # bright surface line and a faint glass highlight
+        $g.FillEllipse((Brush 230 225 245 255), $c - $half, $level - 7, $half * 2, 14)
+        $g.FillPolygon((Brush 45 255 255 255), [System.Drawing.PointF[]]@((P ($c - $neck + 4) ($apexY + 10)), (P ($c - $neck + 12) ($apexY + 10)), (P ($c - 72) ($baseY - 24)), (P ($c - 90) ($baseY - 24))))
+        $g.Restore($state)
+        GoldLines $body 14
+        # slim gold base bar
+        $bar = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $bar.AddLine((P ($c - $half - 22) ($baseY + 2)), (P ($c + $half + 22) ($baseY + 2)))
+        GoldLines $bar 12
+        # gold stopper: neck band and cap, outlined like the ring
+        $stopper = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $stopper.AddRectangle((New-Object System.Drawing.RectangleF ([single]($c - 15)), ([single]($apexY - 30)), 30, 30))
+        $g.FillPath((Gold ($apexY - 30) $apexY), $stopper)
+        GoldLines $stopper 8
+        $cap = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $cap.AddLine((P ($c - 26) ($apexY - 34)), (P ($c + 26) ($apexY - 34)))
+        GoldLines $cap 10
+        # NTK's star on top of the stopper
+        Spark $c ($apexY - 62) 38
+        GoldCheck ($c + 118) ($c + 42) 40
     }
     'drop' {
         $h = 290
