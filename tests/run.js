@@ -3,7 +3,7 @@
 //   npm install --no-save fengari@0.1.4
 //   node tests/run.js tests/harness.lua tests/scenarios.lua SipCheck
 // With Nate's Toolkit checked out beside this repo:
-//   node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../spellbeacon/NatesToolkit
+//   node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../natestoolkit/NatesToolkit
 // Exits with code 1 on a Lua error or a failed check.
 const {lua, lauxlib, lualib, to_luastring} = require('fengari');
 const L = lauxlib.luaL_newstate();

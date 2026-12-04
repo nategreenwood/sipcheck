@@ -1,7 +1,7 @@
 -- SipCheck + Nate's Toolkit: loads NTK's real Compat.lua and Nameplates.lua next to SipCheck in the mocked API
 -- and checks that the advice moves to the target's nameplate and back to SipCheck's own box.
 -- Run from the repo root (NTK checked out beside this repo):
---   node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../spellbeacon/NatesToolkit
+--   node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../natestoolkit/NatesToolkit
 local W = loadfile(HARNESS)(ADDON_DIR)
 local ns = W.ns
 local fails = 0

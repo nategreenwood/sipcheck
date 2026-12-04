@@ -91,7 +91,7 @@ npm install --no-save luaparse@0.3.1 fengari@0.1.4
 node tools/check-lua.js node_modules/luaparse SipCheck
 node tests/run.js tests/harness.lua tests/scenarios.lua SipCheck
 # with Nate's Toolkit checked out beside this repo:
-node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../spellbeacon/NatesToolkit
+node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../natestoolkit/NatesToolkit
 ```
 
 The first is a Lua 5.1 syntax check. The second runs fights against a mocked WoW API (with mana, names, GUIDs
