@@ -1,5 +1,6 @@
 # Draws the SipCheck project logo (512x512 PNG) used as the CurseForge avatar.
-# Same family as Nate's Toolkit's logo: deep blue radial background with a riveted silver octagon edged in brown.
+# Same family as Nate's Toolkit's logo: dark slate background, a brushed-steel octagon edged in brown with bronze
+# rivets, materials shaded as real ones (soft shadows, thin edges).
 #
 #   .\curseforge\make-logo.ps1                    # the chosen style, to curseforge\logo.png
 #   .\curseforge\make-logo.ps1 -Style goblet -Out dist\logo-goblet.png
@@ -9,8 +10,8 @@
 #   goblet-gold   the goblet in bronze with sparkles
 #   flute         a tall flute glass with sparkles
 #   potion-round  a squat round potion bottle with leather straps, a bronze collar and cork
-#   potion-pyramid a pyramid flask of glowing mana in Nate's Toolkit's style: silver-and-brown lines, a light
-#                  beam inside, a glowing lens under it and NTK's star on the stopper (the chosen logo)
+#   potion-pyramid a glass pyramid flask of mana on a riveted steel plinth, with a cork and a steel-and-enamel
+#                  check plate (the chosen logo)
 #   -Hardened     adds riveted iron or bronze bands, collars and plates to every style except potion-pyramid
 #   drop, flask   early drafts (drop has a check; flask has none)
 param(
@@ -43,28 +44,83 @@ function VGradient($top, $bottom, $c1, $c2) {
     New-Object System.Drawing.Drawing2D.LinearGradientBrush (P 0 $top), (P 0 $bottom), $c1, $c2
 }
 
-# Background: radial navy glow
+# --- Grounded rendering (shared with Nate's Toolkit's logo): multi-stop gradients, soft shadows, thin edges ---
+$rnd = New-Object System.Random 11
+function Poly($pts) {
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $path.AddPolygon([System.Drawing.PointF[]]$pts)
+    $path
+}
+function LinG($p1, $p2, $cols, $pos) {
+    $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush $p1, $p2, (Color 255 0 0 0), (Color 255 0 0 0)
+    $blend = New-Object System.Drawing.Drawing2D.ColorBlend $cols.Count
+    $blend.Colors = [System.Drawing.Color[]]@($cols | ForEach-Object { Color 255 $_[0] $_[1] $_[2] })
+    $blend.Positions = [single[]]$pos
+    $br.InterpolationColors = $blend
+    $br
+}
+function Lin($p1, $p2, $cols, $pos) { LinG $p1 $p2 $cols $pos }
+function SteelG($p1, $p2) { LinG $p1 $p2 @(@(122, 126, 134), @(224, 227, 233), @(168, 172, 180), @(196, 199, 206), @(92, 95, 103)) @(0, 0.3, 0.55, 0.72, 1) }
+function Edge($w) { $p = New-Object System.Drawing.Pen (Color 210 22 18 16), $w; $p.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter; $p }
+function Shadow($path, $dx, $dy) {
+    $s = $path.Clone()
+    $m = New-Object System.Drawing.Drawing2D.Matrix
+    $m.Translate($dx, $dy)
+    $s.Transform($m)
+    for ($i = 5; $i -ge 1; $i--) { $g.DrawPath((Pen 12 0 0 0 ($i * 3)), $s) }
+    $g.FillPath((Brush 95 0 0 0), $s)
+}
+function Part($path, $fill, $shadow = 6) {
+    if ($shadow) { Shadow $path ($shadow * 0.7) $shadow }
+    $g.FillPath($fill, $path)
+    $g.DrawPath((Edge 1.5), $path)
+}
+function OctagonAt($x, $y, $apothem) {
+    $r = $apothem / [Math]::Cos([Math]::PI / 8)
+    Poly @(0..7 | ForEach-Object {
+        $t = (22.5 + 45 * $_) * [Math]::PI / 180
+        P ($x + $r * [Math]::Cos($t)) ($y + $r * [Math]::Sin($t))
+    })
+}
+# A brushed-steel octagon band between two apothems, with a bevel and brown edges.
+function SteelOctagon($x, $y, $inner, $outer, $shadow) {
+    $band = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $band.AddPath((OctagonAt $x $y $outer), $false)
+    $band.AddPath((OctagonAt $x $y $inner), $false)
+    if ($shadow) { Shadow $band ($shadow * 0.7) $shadow }
+    $g.FillPath((LinG (P ($x - $outer) ($y - $outer)) (P ($x + $outer) ($y + $outer)) @(@(222, 225, 231), @(150, 154, 163), @(200, 203, 210), @(118, 121, 130), @(170, 173, 181), @(84, 86, 94)) @(0, 0.28, 0.45, 0.62, 0.8, 1)), $band)
+    $state = $g.Save()
+    $g.SetClip($band)
+    for ($k = $inner; $k -lt $outer; $k += 0.75) {
+        $v = if ($rnd.Next(2)) { 255 } else { 0 }
+        $g.DrawPath((Pen (8 + $rnd.Next(18)) $v $v $v 0.8), (OctagonAt $x $y $k))
+    }
+    $g.Restore($state)
+    $g.DrawPath((Pen 110 255 255 255 1.5), (OctagonAt $x $y ($outer - 3)))
+    $g.DrawPath((Pen 100 0 0 0 1.5), (OctagonAt $x $y ($inner + 3)))
+    $g.DrawPath((Edge 3), (OctagonAt $x $y $outer))
+    $g.DrawPath((Edge 3), (OctagonAt $x $y $inner))
+}
+
+# Background: dark slate with a fine grain (a vignette goes on last)
 $bgPath = New-Object System.Drawing.Drawing2D.GraphicsPath
 $bgPath.AddEllipse(-120, -120, $size + 240, $size + 240)
 $bg = New-Object System.Drawing.Drawing2D.PathGradientBrush $bgPath
-$bg.CenterColor = Color 255 28 52 92
-$bg.SurroundColors = @(Color 255 6 10 22)
+$bg.CenterColor = Color 255 36 46 64
+$bg.SurroundColors = @(Color 255 9 11 17)
 $g.FillRectangle($bg, 0, 0, $size, $size)
+for ($i = 0; $i -lt 9000; $i++) {
+    $v = if ($rnd.Next(2)) { 255 } else { 0 }
+    $g.FillRectangle((Brush (4 + $rnd.Next(9)) $v $v $v), $rnd.Next($size), $rnd.Next($size), 1, 1)
+}
 
-# Silver octagon frame with a dark brown edge, no glow, like Nate's Toolkit's.
+# Brushed-steel octagon frame edged in brown, like Nate's Toolkit's.
 # $ringR is the distance to the middle of each side; $corner to each corner.
 $ringR = 190
 $corner = $ringR / [Math]::Cos([Math]::PI / 8)
-$frame = New-Object System.Drawing.Drawing2D.GraphicsPath
-$frame.AddPolygon([System.Drawing.PointF[]]@(0..7 | ForEach-Object {
-    $t = (22.5 + 45 * $_) * [Math]::PI / 180
-    New-Object System.Drawing.PointF ([single]($c + $corner * [Math]::Cos($t))), ([single]($c + $corner * [Math]::Sin($t)))
-}))
-foreach ($layer in @(@(62, 40, 22, 26), @(172, 178, 190, 13), @(238, 242, 248, 3))) {
-    $pen = New-Object System.Drawing.Pen (Color 255 $layer[0] $layer[1] $layer[2]), $layer[3]
-    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter
-    $g.DrawPath($pen, $frame)
-}
+SteelOctagon $c $c ($ringR - 14) ($ringR + 14) 6
+$g.DrawPath((Pen 255 70 45 25 4), (OctagonAt $c $c ($ringR + 14)))
+$g.DrawPath((Pen 255 70 45 25 4), (OctagonAt $c $c ($ringR - 14)))
 
 $waterTop = Color 255 150 225 255
 $waterBottom = Color 255 20 90 200
@@ -119,19 +175,21 @@ function MetalBrush($top, $bottom, $metal) {
     else { VGradient $top $bottom (Color 255 200 206 218) (Color 255 62 66 78) }
 }
 function Rivet($x, $y, $r, $metal) {
-    $g.FillEllipse((Brush 170 0 0 0), $x - $r + 1, $y - $r + 2, $r * 2, $r * 2)
-    if ($metal -eq 'bronze') { $hi = Color 255 232 200 160; $lo = Color 255 85 52 24 }
-    else { $hi = Color 255 245 247 252; $lo = Color 255 70 74 86 }
-    $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush (P ($x - $r) ($y - $r)), (P ($x + $r) ($y + $r)), $hi, $lo
-    $g.FillEllipse($br, $x - $r, $y - $r, $r * 2, $r * 2)
-    $g.DrawEllipse((Pen 255 30 30 36 1.5), $x - $r, $y - $r, $r * 2, $r * 2)
-    $g.FillEllipse((Brush 230 255 255 255), $x - $r * 0.55, $y - $r * 0.62, $r * 0.6, $r * 0.48)
+    $g.FillEllipse((Brush 110 0 0 0), $x - $r + 1.5, $y - $r + 2.5, $r * 2, $r * 2)
+    $dome = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $dome.AddEllipse([single]($x - $r), [single]($y - $r), [single]($r * 2), [single]($r * 2))
+    $br = New-Object System.Drawing.Drawing2D.PathGradientBrush $dome
+    $br.CenterPoint = P ($x - $r * 0.35) ($y - $r * 0.4)
+    if ($metal -eq 'bronze') { $br.CenterColor = Color 255 214 170 120; $br.SurroundColors = @(Color 255 70 44 22) }
+    else { $br.CenterColor = Color 255 228 230 235; $br.SurroundColors = @(Color 255 60 62 70) }
+    $g.FillPath($br, $dome)
+    $g.DrawPath((Pen 200 25 20 18 1), $dome)
 }
 function Rivets($xs, $y, $r, $metal) { foreach ($x in $xs) { Rivet $x $y $r $metal } }
 # bronze rivets on the frame's corners
 for ($i = 0; $i -lt 8; $i++) {
     $t = (22.5 + 45 * $i) * [Math]::PI / 180
-    Rivet ($c + $corner * [Math]::Cos($t)) ($c + $corner * [Math]::Sin($t)) 6 'bronze'
+    Rivet ($c + $corner * [Math]::Cos($t)) ($c + $corner * [Math]::Sin($t)) 5.5 'bronze'
 }
 # A horizontal band, clipped to $shape when given, with dark edges and a highlight along its top.
 function Band($shape, $y, $h, $metal) {
@@ -188,6 +246,21 @@ function RimCheck($x, $y, $r) {
     RingLines $rim 10
     $g.DrawLines((Pen 255 255 255 255 ($r * 0.26)), [System.Drawing.PointF[]]@(
         (P ($x - $r * 0.42) ($y + $r * 0.02)), (P ($x - $r * 0.1) ($y + $r * 0.36)), (P ($x + $r * 0.46) ($y - $r * 0.33))))
+}
+
+# The check as a small riveted-steel octagon plate with dark green enamel and an engraved check.
+function PlateCheck($x, $y, $a) {
+    $face = OctagonAt $x $y ($a - 8)
+    Shadow (OctagonAt $x $y $a) 5 7
+    $g.FillPath((LinG (P 0 ($y - $a)) (P 0 ($y + $a)) @(@(78, 136, 76), @(46, 96, 50), @(24, 60, 30)) @(0, 0.5, 1)), $face)
+    SteelOctagon $x $y ($a - 8) $a 0
+    $s = $a - 8
+    $pts = [System.Drawing.PointF[]]@((P ($x - $s * 0.45) ($y + $s * 0.02)), (P ($x - $s * 0.1) ($y + $s * 0.38)), (P ($x + $s * 0.5) ($y - $s * 0.36)))
+    $sh = [System.Drawing.PointF[]]@($pts | ForEach-Object { P ($_.X + 1) ($_.Y + 1.5) })
+    $p1 = Pen 170 8 24 10 ($s * 0.26); $p1.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter; $p1.StartCap = $p1.EndCap = [System.Drawing.Drawing2D.LineCap]::Flat
+    $g.DrawLines($p1, $sh)
+    $p2 = Pen 255 222 226 214 ($s * 0.24); $p2.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter; $p2.StartCap = $p2.EndCap = [System.Drawing.Drawing2D.LineCap]::Flat
+    $g.DrawLines($p2, $pts)
 }
 
 # Liquid inside a shape: clip, fill below the level, add a lighter surface ellipse.
@@ -328,51 +401,48 @@ switch ($Style) {
         Check ($c + 112) ($c + 108) 44
     }
     'potion-pyramid' {
-        # Drawn in Nate's Toolkit's language: glowing light instead of flat fills, lines in the ring's
-        # three layers (brown edge, silver, pale core), a glowing lens under it and NTK's four-point star on top.
+        # Grounded, like Nate's Toolkit's logo: real glass, dark mana, a brushed-steel plinth, a cork, soft shadows.
         $apexY = $c - 78; $baseY = $c + 100; $half = 112; $neck = 20
-        $body = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $body.AddPolygon([System.Drawing.PointF[]]@((P ($c - $neck) $apexY), (P ($c + $neck) $apexY), (P ($c + $half) $baseY), (P ($c - $half) $baseY)))
-        # soft blue glow around the flask
-        for ($i = 0; $i -lt 10; $i++) { $g.DrawPath((Pen (5 + $i) 90 170 255 (44 - $i * 4)), $body) }
-        # glowing lens under the flask, as under NTK's beam
-        for ($i = 0; $i -lt 10; $i++) {
-            $lw = 300 - $i * 18; $lh = 46 - $i * 3
-            $g.FillEllipse((Brush (14 + $i * 12) (80 + $i * 12) (180 + $i * 6) 255), $c - $lw / 2, $baseY + 14 - $lh / 2, $lw, $lh)
-        }
-        # dark glass, then liquid that glows from the surface down to deep blue
-        $g.FillPath((Brush 150 10 22 48), $body)
+        $body = Poly @((P ($c - $neck) $apexY), (P ($c + $neck) $apexY), (P ($c + $half) $baseY), (P ($c - $half) $baseY))
+        $plinth = Poly @((P ($c - 120) $baseY), (P ($c + 120) $baseY), (P ($c + 126) ($baseY + 16)), (P ($c - 126) ($baseY + 16)))
+        Shadow $body 8 11
+        Shadow $plinth 6 8
+        # glass, then the mana inside it
+        $g.FillPath((Brush 36 170 195 220), $body)
         $level = $c + 8
         $state = $g.Save()
         $g.SetClip($body)
-        $g.FillRectangle((VGradient $level $baseY (Color 255 170 225 255) (Color 255 25 95 210)), $c - $half, $level, $half * 2, $baseY - $level + 2)
-        # NTK-style beam: tapered light rising from the base, a white core inside a blue glow
-        $beam = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $beam.AddPolygon([System.Drawing.PointF[]]@((P ($c - 9) $apexY), (P ($c + 9) $apexY), (P ($c + 44) $baseY), (P ($c - 44) $baseY)))
-        $g.FillPath((VGradient $apexY $baseY (Color 120 235 245 255) (Color 200 120 200 255)), $beam)
-        $core = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $core.AddPolygon([System.Drawing.PointF[]]@((P ($c - 3) $apexY), (P ($c + 3) $apexY), (P ($c + 13) $baseY), (P ($c - 13) $baseY)))
-        $g.FillPath((VGradient $apexY $baseY (Color 230 255 255 255) (Color 255 245 250 255)), $core)
-        # bright surface line and a faint glass highlight
-        $g.FillEllipse((Brush 230 225 245 255), $c - $half, $level - 7, $half * 2, 14)
-        $g.FillPolygon((Brush 45 255 255 255), [System.Drawing.PointF[]]@((P ($c - $neck + 4) ($apexY + 10)), (P ($c - $neck + 12) ($apexY + 10)), (P ($c - 72) ($baseY - 24)), (P ($c - 90) ($baseY - 24))))
+        $g.FillRectangle((Lin (P 0 $level) (P 0 $baseY) @(@(66, 130, 196), @(30, 80, 150), @(12, 36, 80)) @(0, 0.4, 1)), $c - $half, $level, $half * 2, $baseY - $level + 2)
+        $g.FillRectangle((Brush 70 150 200 240), $c - $half, $level, $half * 2, 6)
+        $g.DrawLine((Pen 170 200 228 248 1.5), $c - $half, $level, $c + $half, $level)
+        for ($i = 0; $i -lt 14; $i++) {
+            $x = $c - 90 + $rnd.NextDouble() * 180
+            $g.DrawLine((Pen (8 + $rnd.Next(14)) 160 210 255 (1 + $rnd.NextDouble() * 2)), $x, $level + 8, $x + ($rnd.NextDouble() - 0.5) * 20, $baseY)
+        }
+        # reflections on the glass: a long one down the left face, a thin one on the right
+        $g.FillPolygon((Brush 60 255 255 255), [System.Drawing.PointF[]]@((P ($c - $neck + 5) ($apexY + 10)), (P ($c - $neck + 11) ($apexY + 10)),
+            (P ($c - $half + 26) ($baseY - 12)), (P ($c - $half + 16) ($baseY - 12))))
+        $g.DrawLine((Pen 40 255 255 255 2), $c + $neck - 6, $apexY + 14, $c + $half - 22, $baseY - 14)
         $g.Restore($state)
-        RingLines $body 14
-        # slim silver base bar
-        $bar = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $bar.AddLine((P ($c - $half - 22) ($baseY + 2)), (P ($c + $half + 22) ($baseY + 2)))
-        RingLines $bar 12
-        # bronze stopper: neck band and cap, outlined like the ring
-        $stopper = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $stopper.AddRectangle((New-Object System.Drawing.RectangleF ([single]($c - 15)), ([single]($apexY - 30)), 30, 30))
-        $g.FillPath((Bronze ($apexY - 30) $apexY), $stopper)
-        RingLines $stopper 8
-        $cap = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $cap.AddLine((P ($c - 26) ($apexY - 34)), (P ($c + 26) ($apexY - 34)))
-        RingLines $cap 10
-        # NTK's star on top of the stopper
-        Spark $c ($apexY - 62) 38
-        RimCheck ($c + 118) ($c + 42) 40
+        $g.DrawPath((Pen 150 200 220 235 2.5), $body)
+        $g.DrawPath((Pen 120 10 14 20 1), $body)
+        # brushed-steel plinth with bronze rivets
+        Part $plinth (SteelG (P 0 $baseY) (P 0 ($baseY + 16))) 0
+        $g.DrawLine((Pen 130 255 255 255 1), $c - 118, $baseY + 2, $c + 118, $baseY + 2)
+        foreach ($x in @(($c - 92), ($c - 46), $c, ($c + 46), ($c + 92))) { Rivet $x ($baseY + 8) 4 'bronze' }
+        # steel neck collar and a cork
+        $cork = Poly @((P ($c - 16) ($apexY - 4)), (P ($c + 16) ($apexY - 4)), (P ($c + 19) ($apexY - 36)), (P ($c - 19) ($apexY - 36)))
+        Part $cork (LinG (P ($c - 19) 0) (P ($c + 19) 0) @(@(198, 158, 110), @(166, 124, 80), @(118, 84, 50)) @(0, 0.45, 1)) 4
+        $state = $g.Save()
+        $g.SetClip($cork)
+        for ($i = 0; $i -lt 40; $i++) {
+            $g.FillRectangle((Brush (40 + $rnd.Next(60)) 90 60 32), $c - 19 + $rnd.NextDouble() * 38, $apexY - 36 + $rnd.NextDouble() * 32, 1.5, 1.5)
+        }
+        $g.Restore($state)
+        $collar = Poly @((P ($c - 25) ($apexY - 6)), (P ($c + 25) ($apexY - 6)), (P ($c + 25) ($apexY + 8)), (P ($c - 25) ($apexY + 8)))
+        Part $collar (SteelG (P 0 ($apexY - 6)) (P 0 ($apexY + 8))) 3
+        $g.DrawLine((Pen 130 255 255 255 1), $c - 23, $apexY - 4, $c + 23, $apexY - 4)
+        PlateCheck ($c + 122) ($c + 44) 42
     }
     'drop' {
         $h = 290
@@ -431,6 +501,14 @@ switch ($Style) {
         }
     }
 }
+
+# vignette
+$vig = New-Object System.Drawing.Drawing2D.GraphicsPath
+$vig.AddEllipse(-180, -180, $size + 360, $size + 360)
+$vb = New-Object System.Drawing.Drawing2D.PathGradientBrush $vig
+$vb.CenterColor = Color 0 0 0 0
+$vb.SurroundColors = @(Color 170 0 0 0)
+$g.FillRectangle($vb, 0, 0, $size, $size)
 
 $g.Dispose()
 $dir = Split-Path $Out -Parent
