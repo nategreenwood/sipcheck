@@ -6,12 +6,15 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
+First release on CurseForge.
+
 ### Added
-- Automated checks (CI) on every push: Lua syntax check, the fight simulations in `tests/` (including the one with
+- SipCheck is on CurseForge, with a project logo. Each release is built and uploaded automatically from GitHub,
+  with its notes taken from this changelog.
+- Automated checks on every change: a Lua syntax check, the fight simulations in `tests/` (including the one with
   Nate's Toolkit's nameplate code) and a test build.
-- Automated releases: pushing a `v*` tag builds the zip, creates the GitHub release from this changelog and, once
-  the CurseForge project is set up, uploads it to CurseForge (`curseforge/publish.ps1`).
-- CurseForge listing and setup guide (`curseforge/listing.md`) and project logo (`curseforge/logo.png`).
 
 ### Changed
 - The icon in the AddOns list is now a conjured water (`INV_Drink_20`) instead of a wineskin.
