@@ -12,11 +12,8 @@ Everything needed to put SipCheck on CurseForge. The release automation (`.githu
    **Optional Dependency**. With it installed, SipCheck's advice shows under the target's nameplate. That support
    is in Nate's Toolkit's *Unreleased* changelog section, so it reaches CurseForge users with Nate's Toolkit's next
    release.
-3. **Project ID:** copy it from the project page ("About Project") and add this line to `SipCheck/SipCheck.toc`
-   (or give it to Claude to add):
-   ```
-   ## X-Curse-Project-ID: 123456
-   ```
+3. **Project ID:** done. SipCheck is project **1851980**, and `SipCheck/SipCheck.toc` has
+   `## X-Curse-Project-ID: 1851980`, which the release reads.
 4. **API token for this repo.** GitHub secrets are per repository, so Nate's Toolkit's `CF_API_TOKEN` isn't visible
    here. Use the same CurseForge token (https://wow.curseforge.com/account/api-tokens, or make a new one) and add it
    yourself, so the token never passes through chat:
