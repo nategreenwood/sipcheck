@@ -1,5 +1,5 @@
 # Draws the SipCheck project logo (512x512 PNG) used as the CurseForge avatar.
-# Same family as Nate's Toolkit's logo: deep blue radial background with a silver ring edged in brown.
+# Same family as Nate's Toolkit's logo: deep blue radial background with a riveted silver octagon edged in brown.
 #
 #   .\curseforge\make-logo.ps1                    # the chosen style, to curseforge\logo.png
 #   .\curseforge\make-logo.ps1 -Style goblet -Out dist\logo-goblet.png
@@ -51,10 +51,19 @@ $bg.CenterColor = Color 255 28 52 92
 $bg.SurroundColors = @(Color 255 6 10 22)
 $g.FillRectangle($bg, 0, 0, $size, $size)
 
-# Silver ring with a dark brown edge, no glow
+# Silver octagon frame with a dark brown edge, no glow, like Nate's Toolkit's.
+# $ringR is the distance to the middle of each side; $corner to each corner.
 $ringR = 190
-foreach ($ring in @(@(255, 62, 40, 22, 26), @(255, 172, 178, 190, 13), @(255, 238, 242, 248, 3))) {
-    $g.DrawEllipse((Pen $ring[0] $ring[1] $ring[2] $ring[3] $ring[4]), $c - $ringR, $c - $ringR, $ringR * 2, $ringR * 2)
+$corner = $ringR / [Math]::Cos([Math]::PI / 8)
+$frame = New-Object System.Drawing.Drawing2D.GraphicsPath
+$frame.AddPolygon([System.Drawing.PointF[]]@(0..7 | ForEach-Object {
+    $t = (22.5 + 45 * $_) * [Math]::PI / 180
+    New-Object System.Drawing.PointF ([single]($c + $corner * [Math]::Cos($t))), ([single]($c + $corner * [Math]::Sin($t)))
+}))
+foreach ($layer in @(@(62, 40, 22, 26), @(172, 178, 190, 13), @(238, 242, 248, 3))) {
+    $pen = New-Object System.Drawing.Pen (Color 255 $layer[0] $layer[1] $layer[2]), $layer[3]
+    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter
+    $g.DrawPath($pen, $frame)
 }
 
 $waterTop = Color 255 150 225 255
@@ -119,6 +128,11 @@ function Rivet($x, $y, $r, $metal) {
     $g.FillEllipse((Brush 230 255 255 255), $x - $r * 0.55, $y - $r * 0.62, $r * 0.6, $r * 0.48)
 }
 function Rivets($xs, $y, $r, $metal) { foreach ($x in $xs) { Rivet $x $y $r $metal } }
+# bronze rivets on the frame's corners
+for ($i = 0; $i -lt 8; $i++) {
+    $t = (22.5 + 45 * $i) * [Math]::PI / 180
+    Rivet ($c + $corner * [Math]::Cos($t)) ($c + $corner * [Math]::Sin($t)) 6 'bronze'
+}
 # A horizontal band, clipped to $shape when given, with dark edges and a highlight along its top.
 function Band($shape, $y, $h, $metal) {
     $state = $g.Save()
