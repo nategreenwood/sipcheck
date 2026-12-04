@@ -1,23 +1,23 @@
 # Draws the SipCheck project logo (512x512 PNG) used as the CurseForge avatar.
-# Same family as Nate's Toolkit's logo: deep blue radial background with a golden ring.
+# Same family as Nate's Toolkit's logo: deep blue radial background with a silver ring edged in brown.
 #
 #   .\curseforge\make-logo.ps1                    # the chosen style, to curseforge\logo.png
 #   .\curseforge\make-logo.ps1 -Style goblet -Out dist\logo-goblet.png
 #
 # Styles, all with the green check unless noted:
 #   goblet        a silver goblet of mana water
-#   goblet-gold   the goblet in gold with sparkles
+#   goblet-gold   the goblet in bronze with sparkles
 #   flute         a tall flute glass with sparkles
-#   potion-round  a squat round potion bottle with gold straps, collar and cork
-#   potion-pyramid a pyramid flask of glowing mana in Nate's Toolkit's style: three-layer gold lines, a light
+#   potion-round  a squat round potion bottle with leather straps, a bronze collar and cork
+#   potion-pyramid a pyramid flask of glowing mana in Nate's Toolkit's style: silver-and-brown lines, a light
 #                  beam inside, a glowing lens under it and NTK's star on the stopper (the chosen logo)
-#   -Hardened     adds riveted iron or gold bands, collars and plates to every style except potion-pyramid
+#   -Hardened     adds riveted iron or bronze bands, collars and plates to every style except potion-pyramid
 #   drop, flask   early drafts (drop has a check; flask has none)
 param(
     [ValidateSet('goblet', 'goblet-gold', 'flute', 'potion-round', 'potion-pyramid', 'drop', 'flask')]
     [string]$Style = 'potion-pyramid',
     [string]$Out = (Join-Path $PSScriptRoot 'logo.png'),
-    # armoured look for the non-chosen styles: riveted iron (or gold) bands, collars and plates
+    # armoured look for the non-chosen styles: riveted iron (or bronze) bands, collars and plates
     [switch]$Hardened
 )
 $ErrorActionPreference = 'Stop'
@@ -51,13 +51,9 @@ $bg.CenterColor = Color 255 28 52 92
 $bg.SurroundColors = @(Color 255 6 10 22)
 $g.FillRectangle($bg, 0, 0, $size, $size)
 
-# Golden ring with a soft halo
-for ($i = 0; $i -lt 18; $i++) {
-    $r = 210 - $i * 3
-    $g.DrawEllipse((Pen (6 + $i) 255 190 60 26), $c - $r, $c - $r, $r * 2, $r * 2)
-}
+# Silver ring with a dark brown edge, no glow
 $ringR = 190
-foreach ($ring in @(@(255, 120, 70, 10, 26), @(255, 255, 200, 70, 13), @(255, 255, 245, 200, 3))) {
+foreach ($ring in @(@(255, 62, 40, 22, 26), @(255, 172, 178, 190, 13), @(255, 238, 242, 248, 3))) {
     $g.DrawEllipse((Pen $ring[0] $ring[1] $ring[2] $ring[3] $ring[4]), $c - $ringR, $c - $ringR, $ringR * 2, $ringR * 2)
 }
 
@@ -84,8 +80,8 @@ function Drop($x, $y, $h, $alpha) {
     $path
 }
 
-function Gold($top, $bottom) { VGradient $top $bottom (Color 255 255 228 140) (Color 255 165 105 25) }
-function GoldPen($w) { Pen 255 110 65 10 $w }
+function Bronze($top, $bottom) { VGradient $top $bottom (Color 255 190 140 95) (Color 255 92 58 30) }
+function BronzePen($w) { Pen 255 55 34 18 $w }
 
 function Sparkle($x, $y, $r, $alpha) {
     $star = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -108,14 +104,14 @@ function Motes() {
     }
 }
 
-# --- Hardware for -Hardened: domed rivets and riveted bands, in iron or gold ---
+# --- Hardware for -Hardened: domed rivets and riveted bands, in iron or bronze ---
 function MetalBrush($top, $bottom, $metal) {
-    if ($metal -eq 'gold') { VGradient $top $bottom (Color 255 255 225 130) (Color 255 150 95 20) }
+    if ($metal -eq 'bronze') { VGradient $top $bottom (Color 255 196 148 100) (Color 255 88 55 28) }
     else { VGradient $top $bottom (Color 255 200 206 218) (Color 255 62 66 78) }
 }
 function Rivet($x, $y, $r, $metal) {
     $g.FillEllipse((Brush 170 0 0 0), $x - $r + 1, $y - $r + 2, $r * 2, $r * 2)
-    if ($metal -eq 'gold') { $hi = Color 255 255 245 190; $lo = Color 255 130 80 15 }
+    if ($metal -eq 'bronze') { $hi = Color 255 232 200 160; $lo = Color 255 85 52 24 }
     else { $hi = Color 255 245 247 252; $lo = Color 255 70 74 86 }
     $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush (P ($x - $r) ($y - $r)), (P ($x + $r) ($y + $r)), $hi, $lo
     $g.FillEllipse($br, $x - $r, $y - $r, $r * 2, $r * 2)
@@ -151,27 +147,23 @@ function Plate($x, $y, $w, $h, $metal) {
     Rivets @(($x + 8), ($x + $w - 8)) ($y + $h / 2) 4.5 $metal
 }
 
-# Gold line in the ring's three layers: dark edge, gold body, pale core.
-function GoldLines($path, $w) {
-    $g.DrawPath((Pen 255 120 70 10 $w), $path)
-    $g.DrawPath((Pen 255 255 200 70 ($w * 0.5)), $path)
-    $g.DrawPath((Pen 255 255 245 200 ([Math]::Max(2, $w * 0.14))), $path)
+# Line in the ring's three layers: dark brown edge, silver body, pale core.
+function RingLines($path, $w) {
+    $g.DrawPath((Pen 255 62 40 22 $w), $path)
+    $g.DrawPath((Pen 255 172 178 190 ($w * 0.5)), $path)
+    $g.DrawPath((Pen 255 238 242 248 ([Math]::Max(2, $w * 0.14))), $path)
 }
 
-# Nate's Toolkit's four-point star with its warm glow.
+# Nate's Toolkit's four-point star, in silver-white.
 function Spark($x, $y, $r) {
-    for ($i = 0; $i -lt 8; $i++) {
-        $gr = $r * 1.1 - $i * $r * 0.1
-        $g.FillEllipse((Brush (10 + $i * 6) 255 230 140), $x - $gr, $y - $gr, $gr * 2, $gr * 2)
-    }
     $k = $r * 0.22
-    $g.FillPolygon((Brush 255 255 250 220), [System.Drawing.PointF[]]@(
+    $g.FillPolygon((Brush 255 240 244 250), [System.Drawing.PointF[]]@(
         (P $x ($y - $r)), (P ($x + $k) ($y - $k)), (P ($x + $r) $y), (P ($x + $k) ($y + $k)),
         (P $x ($y + $r)), (P ($x - $k) ($y + $k)), (P ($x - $r) $y), (P ($x - $k) ($y - $k))))
 }
 
-# The check badge with a gold rim like the ring.
-function GoldCheck($x, $y, $r) {
+# The check badge with a rim like the ring.
+function RimCheck($x, $y, $r) {
     for ($i = 0; $i -lt 6; $i++) {
         $gr = $r + 18 - $i * 3
         $g.FillEllipse((Brush (8 + $i * 4) 120 255 120), $x - $gr, $y - $gr, $gr * 2, $gr * 2)
@@ -179,7 +171,7 @@ function GoldCheck($x, $y, $r) {
     $g.FillEllipse((VGradient ($y - $r) ($y + $r) (Color 255 120 230 110) (Color 255 25 125 40)), $x - $r, $y - $r, $r * 2, $r * 2)
     $rim = New-Object System.Drawing.Drawing2D.GraphicsPath
     $rim.AddEllipse([single]($x - $r), [single]($y - $r), [single]($r * 2), [single]($r * 2))
-    GoldLines $rim 10
+    RingLines $rim 10
     $g.DrawLines((Pen 255 255 255 255 ($r * 0.26)), [System.Drawing.PointF[]]@(
         (P ($x - $r * 0.42) ($y + $r * 0.02)), (P ($x - $r * 0.1) ($y + $r * 0.36)), (P ($x + $r * 0.46) ($y - $r * 0.33))))
 }
@@ -202,15 +194,15 @@ function Goblet($metal) {
     $bowl.CloseFigure()
     $g.FillPath((VGradient $top $bowlBottom (Color 70 220 235 255) (Color 70 120 150 200)), $bowl)
     Liquid $bowl ($top + 38) ($c - $rim) ($rim * 2) $bowlBottom
-    if ($metal -eq 'gold') {
-        $g.DrawPath((GoldPen 12), $bowl)
-        $g.DrawPath((Pen 255 255 215 110 6), $bowl)
-        $g.FillRectangle((Gold $bowlBottom ($c + 105)), $c - 13, $bowlBottom, 26, 75)
-        $g.DrawRectangle((GoldPen 3), $c - 13, $bowlBottom, 26, 75)
-        $g.FillEllipse((Gold ($c + 95) ($c + 135)), $c - 82, $c + 98, 164, 36)
-        $g.DrawEllipse((GoldPen 4), $c - 82, $c + 98, 164, 36)
-        $g.FillEllipse((Gold ($bowlBottom - 8) ($bowlBottom + 16)), $c - 30, $bowlBottom - 6, 60, 20)
-        $g.DrawEllipse((Pen 255 255 215 110 6), $c - $rim, $top - 12, $rim * 2, 24)
+    if ($metal -eq 'bronze') {
+        $g.DrawPath((BronzePen 12), $bowl)
+        $g.DrawPath((Pen 255 200 205 215 6), $bowl)
+        $g.FillRectangle((Bronze $bowlBottom ($c + 105)), $c - 13, $bowlBottom, 26, 75)
+        $g.DrawRectangle((BronzePen 3), $c - 13, $bowlBottom, 26, 75)
+        $g.FillEllipse((Bronze ($c + 95) ($c + 135)), $c - 82, $c + 98, 164, 36)
+        $g.DrawEllipse((BronzePen 4), $c - 82, $c + 98, 164, 36)
+        $g.FillEllipse((Bronze ($bowlBottom - 8) ($bowlBottom + 16)), $c - 30, $bowlBottom - 6, 60, 20)
+        $g.DrawEllipse((Pen 255 200 205 215 6), $c - $rim, $top - 12, $rim * 2, 24)
     } else {
         $g.DrawPath((Pen 255 225 232 245 9), $bowl)
         $g.DrawEllipse((Pen 255 225 232 245 6), $c - $rim, $top - 12, $rim * 2, 24)
@@ -218,7 +210,7 @@ function Goblet($metal) {
         $g.FillEllipse((VGradient ($c + 95) ($c + 135) (Color 255 235 240 250) (Color 255 120 130 150)), $c - 80, $c + 98, 160, 34)
     }
     if ($Hardened) {
-        $m = if ($metal -eq 'gold') { 'gold' } else { 'iron' }
+        $m = if ($metal -eq 'bronze') { 'bronze' } else { 'iron' }
         Band $bowl ($top + 4) 30 $m
         Rivets @(($c - 92), ($c - 46), $c, ($c + 46), ($c + 92)) ($top + 19) 6 $m
         Band $bowl ($bowlBottom - 46) 20 $m
@@ -238,7 +230,7 @@ switch ($Style) {
     }
     'goblet-gold' {
         Motes
-        Goblet 'gold'
+        Goblet 'bronze'
         Sparkle ($c - 128) ($c - 120) 22 255
         Sparkle ($c + 135) ($c - 95) 15 230
         Sparkle ($c - 105) ($c + 70) 12 200
@@ -282,25 +274,25 @@ switch ($Style) {
         $body.AddEllipse($c - $bw / 2, $by - $bh / 2, $bw, $bh)
         $g.FillPath((Brush 70 160 200 255), $body)
         Liquid $body ($by - 35) ($c - $bw / 2) $bw ($by + $bh / 2)
-        # gold straps wrapping the body (lower halves of flat ellipses, clipped to the body)
+        # leather straps wrapping the body (lower halves of flat ellipses, clipped to the body)
         $state = $g.Save()
         $g.SetClip($body)
         foreach ($yy in @(($by - 62), ($by + 38))) {
-            $g.DrawArc((Pen 255 110 65 10 16), [single]($c - $bw / 2 - 10), [single]($yy - 22), [single]($bw + 20), 44, 0, 180)
-            $g.DrawArc((Pen 255 240 195 90 9), [single]($c - $bw / 2 - 10), [single]($yy - 22), [single]($bw + 20), 44, 0, 180)
+            $g.DrawArc((Pen 255 50 30 15 16), [single]($c - $bw / 2 - 10), [single]($yy - 22), [single]($bw + 20), 44, 0, 180)
+            $g.DrawArc((Pen 255 140 92 52 9), [single]($c - $bw / 2 - 10), [single]($yy - 22), [single]($bw + 20), 44, 0, 180)
         }
         $g.Restore($state)
         $g.DrawPath((Pen 255 205 225 255 7), $body)
         $g.FillEllipse((Brush 130 255 255 255), $c - 92, $by - 40, 24, 70)
-        # neck, gold collar and cork
+        # neck, bronze collar and cork
         $neckTop = $by - $bh / 2 - 62
         $g.FillRectangle((Brush 90 170 210 255), $c - 30, $neckTop, 60, 66)
         $g.DrawLine((Pen 255 205 225 255 5), $c - 30, $neckTop, $c - 30, $by - $bh / 2 + 6)
         $g.DrawLine((Pen 255 205 225 255 5), $c + 30, $neckTop, $c + 30, $by - $bh / 2 + 6)
-        $g.FillRectangle((Gold ($by - $bh / 2 - 22) ($by - $bh / 2 + 4)), $c - 52, $by - $bh / 2 - 22, 104, 26)
-        $g.DrawRectangle((GoldPen 3), $c - 52, $by - $bh / 2 - 22, 104, 26)
-        $g.FillRectangle((Gold ($neckTop - 6) ($neckTop + 12)), $c - 40, $neckTop - 4, 80, 16)
-        $g.DrawRectangle((GoldPen 3), $c - 40, $neckTop - 4, 80, 16)
+        $g.FillRectangle((Bronze ($by - $bh / 2 - 22) ($by - $bh / 2 + 4)), $c - 52, $by - $bh / 2 - 22, 104, 26)
+        $g.DrawRectangle((BronzePen 3), $c - 52, $by - $bh / 2 - 22, 104, 26)
+        $g.FillRectangle((Bronze ($neckTop - 6) ($neckTop + 12)), $c - 40, $neckTop - 4, 80, 16)
+        $g.DrawRectangle((BronzePen 3), $c - 40, $neckTop - 4, 80, 16)
         $cork = New-Object System.Drawing.Drawing2D.GraphicsPath
         $cork.AddPolygon([System.Drawing.PointF[]]@((P ($c - 26) ($neckTop - 4)), (P ($c - 32) ($neckTop - 42)), (P ($c + 32) ($neckTop - 42)), (P ($c + 26) ($neckTop - 4))))
         $g.FillPath((VGradient ($neckTop - 42) $neckTop (Color 255 240 190 150) (Color 255 175 115 80)), $cork)
@@ -313,7 +305,7 @@ switch ($Style) {
                     $ry = $yy + 22 * [Math]::Sin($t * [Math]::PI / 180)
                     $dy = ($ry - $by) / ($bh / 2)
                     $inside = ($bw / 2 - 12) * [Math]::Sqrt([Math]::Max(0, 1 - $dy * $dy))
-                    if ([Math]::Abs($rx - $c) -lt $inside) { Rivet $rx $ry 5.5 'gold' }
+                    if ([Math]::Abs($rx - $c) -lt $inside) { Rivet $rx $ry 5.5 'bronze' }
                 }
             }
             Rivets @(($c - 40), ($c - 13), ($c + 13), ($c + 40)) ($by - $bh / 2 - 9) 4.5 'iron'
@@ -322,8 +314,8 @@ switch ($Style) {
         Check ($c + 112) ($c + 108) 44
     }
     'potion-pyramid' {
-        # Drawn in Nate's Toolkit's language: glowing light instead of flat fills, gold lines in the ring's
-        # three layers (dark, gold, pale core), a glowing lens under it and NTK's four-point star on top.
+        # Drawn in Nate's Toolkit's language: glowing light instead of flat fills, lines in the ring's
+        # three layers (brown edge, silver, pale core), a glowing lens under it and NTK's four-point star on top.
         $apexY = $c - 78; $baseY = $c + 100; $half = 112; $neck = 20
         $body = New-Object System.Drawing.Drawing2D.GraphicsPath
         $body.AddPolygon([System.Drawing.PointF[]]@((P ($c - $neck) $apexY), (P ($c + $neck) $apexY), (P ($c + $half) $baseY), (P ($c - $half) $baseY)))
@@ -351,22 +343,22 @@ switch ($Style) {
         $g.FillEllipse((Brush 230 225 245 255), $c - $half, $level - 7, $half * 2, 14)
         $g.FillPolygon((Brush 45 255 255 255), [System.Drawing.PointF[]]@((P ($c - $neck + 4) ($apexY + 10)), (P ($c - $neck + 12) ($apexY + 10)), (P ($c - 72) ($baseY - 24)), (P ($c - 90) ($baseY - 24))))
         $g.Restore($state)
-        GoldLines $body 14
-        # slim gold base bar
+        RingLines $body 14
+        # slim silver base bar
         $bar = New-Object System.Drawing.Drawing2D.GraphicsPath
         $bar.AddLine((P ($c - $half - 22) ($baseY + 2)), (P ($c + $half + 22) ($baseY + 2)))
-        GoldLines $bar 12
-        # gold stopper: neck band and cap, outlined like the ring
+        RingLines $bar 12
+        # bronze stopper: neck band and cap, outlined like the ring
         $stopper = New-Object System.Drawing.Drawing2D.GraphicsPath
         $stopper.AddRectangle((New-Object System.Drawing.RectangleF ([single]($c - 15)), ([single]($apexY - 30)), 30, 30))
-        $g.FillPath((Gold ($apexY - 30) $apexY), $stopper)
-        GoldLines $stopper 8
+        $g.FillPath((Bronze ($apexY - 30) $apexY), $stopper)
+        RingLines $stopper 8
         $cap = New-Object System.Drawing.Drawing2D.GraphicsPath
         $cap.AddLine((P ($c - 26) ($apexY - 34)), (P ($c + 26) ($apexY - 34)))
-        GoldLines $cap 10
+        RingLines $cap 10
         # NTK's star on top of the stopper
         Spark $c ($apexY - 62) 38
-        GoldCheck ($c + 118) ($c + 42) 40
+        RimCheck ($c + 118) ($c + 42) 40
     }
     'drop' {
         $h = 290
