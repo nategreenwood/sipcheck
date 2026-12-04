@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 - 2026-12-04
+
+- With [Nate's Toolkit](https://github.com/nategreenwood/natestoolkit) installed (its next version), the advice
+  shows under your target's nameplate instead of in SipCheck's box. When the target has no nameplate on screen, or
+  that option is off in Nate's Toolkit (Nameplates tab), the box shows as before. The options panel says which is
+  in use.
+- Public API for other addons: `SipCheck.RegisterDisplay(owner, fn)`, `SipCheck.Refresh()`,
+  `SipCheck.GetAdvice()`.
+- The Drink sound now plays once when you select the target, however the displays refresh.
+
 ## 1.0.0 - 2026-12-04
 
 First version.

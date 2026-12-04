@@ -38,6 +38,28 @@ drink first.
   If the cost plus margin is more than your whole mana bar and you're full, it says "OK (full)" in orange.
   Data is saved per character.
 
+## Where the advice shows
+
+- **With [Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed: one line under your target's
+  nameplate, e.g. **Drink** ~420 mana (8 kills). Enemy nameplates must be on (V). If the target has no nameplate
+  on screen, or you untick "SipCheck mana advice under your target" on Nate's Toolkit's Nameplates tab, SipCheck's
+  own box shows instead.
+- **Without it:** SipCheck's own box, beside the target frame until you move it (`/sc unlock`).
+
+### For addon authors
+
+```lua
+-- fn(advice) runs whenever the advice may have changed. advice is nil when nothing should show, otherwise
+-- { kind = "DRINK"|"OK"|"TIGHT"|"LEARNING"|"UNKNOWN", title = "Drink", text = "~420 mana (8 kills)",
+--   detail = "have 380, want 504", r, g, b, estimate, kills, similar, learning, mana, maxMana, want, name, npc }.
+-- Return true if you showed it (SipCheck hides its box), false to let SipCheck's box show it.
+SipCheck.RegisterDisplay("MyAddon", fn)
+SipCheck.Refresh()    -- ask for the advice again (say, your frame for the target just appeared)
+SipCheck.GetAdvice()  -- the last advice handed out
+```
+
+Register at `PLAYER_LOGIN` (or when SipCheck's `ADDON_LOADED` fires), since either addon may load first.
+
 ## Commands
 
 | Command | |
@@ -68,6 +90,8 @@ Battle.net, or pass `-WowPath`). Restart the game fully after installing a new a
 npm install --no-save luaparse@0.3.1 fengari@0.1.4
 node tools/check-lua.js node_modules/luaparse SipCheck
 node tests/run.js tests/harness.lua tests/scenarios.lua SipCheck
+# with Nate's Toolkit checked out beside this repo:
+node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../spellbeacon/NatesToolkit
 ```
 
 The first is a Lua 5.1 syntax check. The second runs fights against a mocked WoW API (with mana, names, GUIDs
@@ -98,9 +122,12 @@ The mock is only as right as its guesses about the real client, so it doesn't re
 8. `/sc debug`, then pull a mob and run away until combat drops: "fight not learned: ... still alive".
 9. Pull two mobs and kill both: two chat lines with "(split 2 ways)". In the options untick "Learn from
    fights with several kills" and repeat: "fight not learned: 2 mobs killed".
-10. `/sc unlock`, drag the indicator, `/sc lock`, `/reload`: it stays where you put it.
-11. `/sc margin 50` and `/sc status`: the margin shows 50% and your learned mobs are listed.
-12. `/sc reset`, accept: `/sc status` says no mobs learned.
+10. With Nate's Toolkit installed (the build with SipCheck support) and nameplates on (V): the advice shows under your target's
+    plate and SipCheck's box is hidden. Untick "SipCheck mana advice under your target" on NTK's Nameplates tab:
+    the box comes back. Target a mob whose plate is off screen: the box shows.
+11. `/sc unlock`, drag the indicator, `/sc lock`, `/reload`: it stays where you put it.
+12. `/sc margin 50` and `/sc status`: the margin shows 50% and your learned mobs are listed.
+13. `/sc reset`, accept: `/sc status` says no mobs learned.
 
 ## License
 

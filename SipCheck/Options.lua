@@ -136,6 +136,20 @@ local function Build()
     end)
     Button(176, -404, "Reset learned data", function() StaticPopup_Show("SIPCHECK_RESET") end)
     Button(336, -404, "Print status", function() ns.PrintStatus() end)
+
+    local where = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    where:SetPoint("TOPLEFT", 16, -444)
+    where:SetWidth(560)
+    where:SetJustifyH("LEFT")
+    controls[#controls + 1] = { Refresh = function()
+        local owners = ns.DisplayOwners()
+        if #owners == 0 then
+            where:SetText("The advice shows in SipCheck's own box, beside the target frame unless you move it.")
+        else
+            where:SetText("The advice shows under your target's nameplate (" .. table.concat(owners, ", ")
+                .. "). When the nameplate isn't on screen, it shows in SipCheck's own box instead.")
+        end
+    end }
 end
 
 panel:SetScript("OnShow", function()

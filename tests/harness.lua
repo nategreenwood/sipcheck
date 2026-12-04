@@ -101,10 +101,11 @@ end
 local function NewMock()
     local o = { scripts = {}, events = {}, text = "", shown = false }
     return setmetatable(o, { __index = function(t, k)
+        if type(k) ~= "string" or not k:match("^%u") then return nil end -- fields (lowercase) are nil, like on real frames
         if k == "SetText" then return function(self, s) self.text = s end end
         if k == "GetText" then return function(self) return self.text end end
         if k == "GetStringWidth" or k == "GetLeft" or k == "GetTop" then return function() return 80 end end
-        if k == "GetValue" then return function() return 0 end end
+        if k == "GetValue" or k == "GetFrameLevel" then return function() return 0 end end
         if k == "GetChecked" then return function() return false end end
         if k == "IsShown" then return function(self) return self.shown end end
         if k == "Show" then return function(self) self.shown = true end end

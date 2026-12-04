@@ -158,6 +158,43 @@ Kill(8001, "Bear", 100, { mob = { tapDenied = true, ctype = "Beast" } })
 W.secretCombat = true
 check(ns.db.npcs[8001] == nil, "kill tagged by someone else not recorded (corpse checked after combat)")
 
+print("== public API: another addon shows the advice")
+-- teach a mob so the advice is a verdict, not Learning
+for i = 1, 3 do Kill(9001, "Kobold Geomancer", 300) end
+local got, accept, calls = nil, true, 0
+SipCheck.RegisterDisplay("Test", function(a) got = a; calls = calls + 1; return accept and a ~= nil end)
+W.mana = 1000
+W.units.target = Mob(9001, "Kobold Geomancer")
+W.fire("PLAYER_TARGET_CHANGED")
+check(got and got.kind == "OK" and got.estimate == 300 and got.kills == 3 and got.text:find("~300 mana"),
+    "display got OK ~300 (3 kills): " .. tostring(got and got.text))
+check(not W.indicator.shown, "own box hidden while the other addon shows it")
+accept = false
+SipCheck.Refresh()
+check(W.indicator.shown and W.indicator.status.text == "OK", "own box back when the other addon can't show it")
+accept = true
+SipCheck.Refresh()
+W.combat = true; W.fire("PLAYER_REGEN_DISABLED")
+check(got == nil and not W.indicator.shown, "display told to hide in combat")
+local before = calls
+W.fire("UNIT_POWER_UPDATE", "player"); W.fire("UNIT_POWER_UPDATE", "player")
+check(calls == before, "no display calls on combat mana ticks")
+W.combat = false; W.fire("PLAYER_REGEN_ENABLED"); W.advance(1)
+check(got and got.kind == "OK", "advice back after combat")
+
+print("== Drink sound plays once even when the other addon refreshes first")
+W.mana = 100; W.sounds = 0
+W.fire("UNIT_POWER_UPDATE", "player")
+W.units.target = Mob(9001, "Kobold Geomancer")
+SipCheck.Refresh()                 -- the other addon's target-changed handler ran before ours
+W.fire("PLAYER_TARGET_CHANGED")
+SipCheck.Refresh()
+check(W.sounds == 1 and got.kind == "DRINK", "one sound, advice Drink (sounds: " .. W.sounds .. ")")
+SipCheck.UnregisterDisplay("Test")
+check(W.indicator.shown and W.indicator.status.text == "Drink", "own box shows Drink after unregistering")
+W.mana = 1000; W.fire("UNIT_POWER_UPDATE", "player")
+W.units.target = nil; W.fire("PLAYER_TARGET_CHANGED")
+
 print("== status and slash commands run")
 SlashCmdList.SIPCHECK("status")
 SlashCmdList.SIPCHECK("status kobold")

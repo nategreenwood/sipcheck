@@ -1,0 +1,107 @@
+-- SipCheck + Nate's Toolkit: loads NTK's real Compat.lua and Nameplates.lua next to SipCheck in the mocked API
+-- and checks that the advice moves to the target's nameplate and back to SipCheck's own box.
+-- Run from the repo root (NTK checked out beside this repo):
+--   node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../spellbeacon/NatesToolkit
+local W = loadfile(HARNESS)(ADDON_DIR)
+local ns = W.ns
+local fails = 0
+local function check(cond, msg)
+    if cond then print("  ok   " .. msg) else fails = fails + 1; print("  FAIL " .. msg) end
+end
+
+-- extra mocks NTK needs
+W.plates = {}
+C_NamePlate = {
+    GetNamePlateForUnit = function(u)
+        if u == "target" then
+            for token, plate in pairs(W.plates) do
+                if W.units[token] and W.units[token] == W.units.target then return plate end
+            end
+            return nil
+        end
+        return W.plates[u]
+    end,
+    GetNamePlates = function() local l = {} for _, p in pairs(W.plates) do l[#l + 1] = p end return l end,
+}
+GameFontNormalSmall = { GetFont = function() return "Fonts\\FRIZQT__.TTF", 10 end }
+function UnitClass() return "Mage", "MAGE" end
+local baseUnitIsUnit = UnitIsUnit
+function UnitIsUnit(a, b)
+    if W.units[a] and W.units[b] and not a:match("target$") or (a ~= "target" and b == "target") then
+        return W.units[a] ~= nil and W.units[a] == W.units[b]
+    end
+    return baseUnitIsUnit(a, b)
+end
+
+local ntk = { db = {} }
+local handlers = {}
+function ntk.On(event, fn) handlers[event] = handlers[event] or {}; table.insert(handlers[event], fn) end
+ntk.Visuals = { MakeAnchor = function() return CreateFrame("Frame") end, PlaceAnchor = function() end }
+ntk.PLATE_DEBUFFS, ntk.EXECUTES, ntk.INTERRUPTS = {}, {}, {}
+function ntk.Report(where, err) print("NTK error in " .. tostring(where) .. ": " .. tostring(err)) end
+local firstNtkFrame = #W.frames + 1
+for _, file in ipairs({ "Compat.lua", "Nameplates.lua" }) do
+    assert(loadfile(NTK_DIR .. "/" .. file))("NatesToolkit", ntk)
+end
+local NP = ntk.Nameplates
+local function Copy(t) local c = {} for k, v in pairs(t) do c[k] = type(v) == "table" and Copy(v) or v end return c end
+ntk.db.nameplates = Copy(NP.DEFAULTS)
+
+local function fireAll(event, ...)
+    for _, f in ipairs(W.frames) do
+        if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
+    end
+    for _, fn in ipairs(handlers[event] or {}) do fn(event, ...) end
+end
+
+fireAll("ADDON_LOADED", "SipCheck")
+fireAll("PLAYER_LOGIN")
+W.indicator = SipCheckIndicator
+W.advance(4)
+ns.db.npcs[9001] = { name = "Kobold Geomancer", n = 3, avg = 300, last = 300 }
+ns.db.names["Kobold Geomancer"] = 9001
+
+local mob = { guid = "Creature-0-1-2-3-9001-0001", name = "Kobold Geomancer", level = 10, ctype = "Humanoid",
+    class = "normal" }
+
+print("== no plate on screen: SipCheck's own box")
+W.units.target = mob
+fireAll("PLAYER_TARGET_CHANGED")
+check(W.indicator.shown and W.indicator.status.text == "OK", "own box shows OK")
+
+print("== target's plate appears: advice moves under it")
+local plate = CreateFrame("Frame")
+plate.namePlateUnitToken, plate.UnitFrame = "nameplate1", { unit = "nameplate1" }
+W.units.nameplate1 = mob
+W.plates.nameplate1 = plate
+fireAll("NAME_PLATE_UNIT_ADDED", "nameplate1")
+local d = plate.ntkDecor
+check(d and d.sip and d.sip.shown, "advice text shown on the plate")
+check(d and d.sip.text:find("OK|r  ~300 mana %(3 kills%)"), "plate text: " .. tostring(d and d.sip.text))
+check(not W.indicator.shown, "own box hidden")
+
+print("== NTK option off: back to the own box")
+ntk.db.nameplates.sipcheck.enabled = false
+check(pcall(NP.Reload), "NTK settings reload ran")
+check(not d.sip.shown and W.indicator.shown, "plate text hidden, own box shown")
+ntk.db.nameplates.sipcheck.enabled = true
+check(pcall(NP.Reload), "NTK settings reload ran")
+check(d.sip.shown and not W.indicator.shown, "on again: plate text back")
+
+print("== combat hides it, it comes back after")
+W.combat = true
+fireAll("PLAYER_REGEN_DISABLED")
+check(not d.sip.shown and not W.indicator.shown, "hidden in combat")
+W.combat = false
+fireAll("PLAYER_REGEN_ENABLED")
+W.advance(1)
+check(d.sip.shown, "back after combat")
+
+print("== plate goes away: own box again")
+W.plates.nameplate1 = nil
+fireAll("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+W.units.nameplate1 = nil
+check(not d.sip.shown and W.indicator.shown, "own box after the plate is removed")
+
+FAILS = fails
+print(fails == 0 and "ALL PASSED" or (fails .. " FAILED"))
