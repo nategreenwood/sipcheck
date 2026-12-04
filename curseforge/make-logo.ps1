@@ -2,18 +2,18 @@
 # Same family as Nate's Toolkit's logo: deep blue radial background with a golden ring.
 #
 #   .\curseforge\make-logo.ps1                    # the chosen style, to curseforge\logo.png
-#   .\curseforge\make-logo.ps1 -Style flask -Out dist\logo-flask.png
+#   .\curseforge\make-logo.ps1 -Style goblet -Out dist\logo-goblet.png
 #
 # Styles, all with the green check unless noted:
-#   goblet        a silver goblet of mana water (the chosen logo)
+#   goblet        a silver goblet of mana water
 #   goblet-gold   the goblet in gold with sparkles
 #   flute         a tall flute glass with sparkles
 #   potion-round  a squat round potion bottle with gold straps, collar and cork
-#   potion-pyramid a pyramid flask with gold edges, a patterned gold base and a gold stopper
+#   potion-pyramid a pyramid flask with gold edges, a patterned gold base and a gold stopper (the chosen logo)
 #   drop, flask   early drafts (drop has a check; flask has none)
 param(
     [ValidateSet('goblet', 'goblet-gold', 'flute', 'potion-round', 'potion-pyramid', 'drop', 'flask')]
-    [string]$Style = 'goblet',
+    [string]$Style = 'potion-pyramid',
     [string]$Out = (Join-Path $PSScriptRoot 'logo.png')
 )
 $ErrorActionPreference = 'Stop'
