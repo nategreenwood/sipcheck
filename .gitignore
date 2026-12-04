@@ -1,0 +1,7 @@
+# build output
+dist/
+
+# tools installed for checks (npm install --no-save luaparse fengari)
+node_modules/
+package.json
+package-lock.json
