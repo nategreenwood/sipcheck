@@ -11,11 +11,14 @@
 #   potion-round  a squat round potion bottle with gold straps, collar and cork
 #   potion-pyramid a pyramid flask of glowing mana in Nate's Toolkit's style: three-layer gold lines, a light
 #                  beam inside, a glowing lens under it and NTK's star on the stopper (the chosen logo)
+#   -Hardened     adds riveted iron or gold bands, collars and plates to every style except potion-pyramid
 #   drop, flask   early drafts (drop has a check; flask has none)
 param(
     [ValidateSet('goblet', 'goblet-gold', 'flute', 'potion-round', 'potion-pyramid', 'drop', 'flask')]
     [string]$Style = 'potion-pyramid',
-    [string]$Out = (Join-Path $PSScriptRoot 'logo.png')
+    [string]$Out = (Join-Path $PSScriptRoot 'logo.png'),
+    # armoured look for the non-chosen styles: riveted iron (or gold) bands, collars and plates
+    [switch]$Hardened
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -105,6 +108,49 @@ function Motes() {
     }
 }
 
+# --- Hardware for -Hardened: domed rivets and riveted bands, in iron or gold ---
+function MetalBrush($top, $bottom, $metal) {
+    if ($metal -eq 'gold') { VGradient $top $bottom (Color 255 255 225 130) (Color 255 150 95 20) }
+    else { VGradient $top $bottom (Color 255 200 206 218) (Color 255 62 66 78) }
+}
+function Rivet($x, $y, $r, $metal) {
+    $g.FillEllipse((Brush 170 0 0 0), $x - $r + 1, $y - $r + 2, $r * 2, $r * 2)
+    if ($metal -eq 'gold') { $hi = Color 255 255 245 190; $lo = Color 255 130 80 15 }
+    else { $hi = Color 255 245 247 252; $lo = Color 255 70 74 86 }
+    $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush (P ($x - $r) ($y - $r)), (P ($x + $r) ($y + $r)), $hi, $lo
+    $g.FillEllipse($br, $x - $r, $y - $r, $r * 2, $r * 2)
+    $g.DrawEllipse((Pen 255 30 30 36 1.5), $x - $r, $y - $r, $r * 2, $r * 2)
+    $g.FillEllipse((Brush 230 255 255 255), $x - $r * 0.55, $y - $r * 0.62, $r * 0.6, $r * 0.48)
+}
+function Rivets($xs, $y, $r, $metal) { foreach ($x in $xs) { Rivet $x $y $r $metal } }
+# A horizontal band, clipped to $shape when given, with dark edges and a highlight along its top.
+function Band($shape, $y, $h, $metal) {
+    $state = $g.Save()
+    if ($shape) { $g.SetClip($shape) }
+    $g.FillRectangle((MetalBrush $y ($y + $h) $metal), 0, $y, $size, $h)
+    $g.DrawLine((Pen 255 25 25 32 3), 0, $y, $size, $y)
+    $g.DrawLine((Pen 255 25 25 32 3), 0, $y + $h, $size, $y + $h)
+    $g.DrawLine((Pen 150 255 255 255 2), 0, $y + 3, $size, $y + 3)
+    $g.Restore($state)
+}
+# A vertical band, clipped to $shape.
+function VBand($shape, $x, $w, $metal) {
+    $state = $g.Save()
+    $g.SetClip($shape)
+    $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush (P $x 0), (P ($x + $w) 0), (Color 255 200 206 218), (Color 255 62 66 78)
+    $g.FillRectangle($br, $x, 0, $w, $size)
+    $g.DrawLine((Pen 255 25 25 32 3), $x, 0, $x, $size)
+    $g.DrawLine((Pen 255 25 25 32 3), $x + $w, 0, $x + $w, $size)
+    $g.Restore($state)
+}
+# A small riveted plate (collars on stems and necks).
+function Plate($x, $y, $w, $h, $metal) {
+    $g.FillRectangle((MetalBrush $y ($y + $h) $metal), $x, $y, $w, $h)
+    $g.DrawRectangle((Pen 255 25 25 32 3), $x, $y, $w, $h)
+    $g.DrawLine((Pen 150 255 255 255 2), $x + 3, $y + 3, $x + $w - 3, $y + 3)
+    Rivets @(($x + 8), ($x + $w - 8)) ($y + $h / 2) 4.5 $metal
+}
+
 # Gold line in the ring's three layers: dark edge, gold body, pale core.
 function GoldLines($path, $w) {
     $g.DrawPath((Pen 255 120 70 10 $w), $path)
@@ -171,6 +217,17 @@ function Goblet($metal) {
         $g.FillRectangle((VGradient $bowlBottom ($c + 105) (Color 255 230 236 248) (Color 255 140 150 170)), $c - 12, $bowlBottom, 24, 75)
         $g.FillEllipse((VGradient ($c + 95) ($c + 135) (Color 255 235 240 250) (Color 255 120 130 150)), $c - 80, $c + 98, 160, 34)
     }
+    if ($Hardened) {
+        $m = if ($metal -eq 'gold') { 'gold' } else { 'iron' }
+        Band $bowl ($top + 4) 30 $m
+        Rivets @(($c - 92), ($c - 46), $c, ($c + 46), ($c + 92)) ($top + 19) 6 $m
+        Band $bowl ($bowlBottom - 46) 20 $m
+        Rivets @(($c - 30), $c, ($c + 30)) ($bowlBottom - 36) 5 $m
+        $g.DrawEllipse((Pen 255 25 25 32 4), $c - $rim, $top - 12, $rim * 2, 24)
+        Plate ($c - 24) ($bowlBottom + 6) 48 18 $m
+        Plate ($c - 24) ($c + 72) 48 18 $m
+        Rivets @(($c - 56), ($c - 28), $c, ($c + 28), ($c + 56)) ($c + 120) 5 $m
+    }
 }
 
 switch ($Style) {
@@ -203,6 +260,14 @@ switch ($Style) {
         $g.FillRectangle((VGradient $bowlBottom ($c + 125) (Color 255 170 240 230) (Color 255 60 150 150)), $c - 8, $bowlBottom, 16, 72)
         $g.FillEllipse((VGradient ($c + 110) ($c + 140) (Color 255 170 240 230) (Color 255 60 150 150)), $c - 62, $c + 112, 124, 28)
         $g.FillEllipse((Brush 120 255 255 255), $c - 40, $top + 30, 14, 80)
+        if ($Hardened) {
+            Band $glass ($top + 2) 24 'iron'
+            Rivets @(($c - 40), $c, ($c + 40)) ($top + 14) 5.5 'iron'
+            Band $glass ($c - 30) 18 'iron'
+            Rivets @(($c - 30), $c, ($c + 30)) ($c - 21) 4.5 'iron'
+            Plate ($c - 20) ($c + 78) 40 18 'iron'
+            Rivets @(($c - 42), ($c - 14), ($c + 14), ($c + 42)) ($c + 128) 4.5 'iron'
+        }
         Sparkle ($c - 110) ($c - 110) 24 255
         Sparkle ($c + 100) ($c - 140) 16 240
         Sparkle ($c + 115) ($c - 20) 13 220
@@ -240,6 +305,20 @@ switch ($Style) {
         $cork.AddPolygon([System.Drawing.PointF[]]@((P ($c - 26) ($neckTop - 4)), (P ($c - 32) ($neckTop - 42)), (P ($c + 32) ($neckTop - 42)), (P ($c + 26) ($neckTop - 4))))
         $g.FillPath((VGradient ($neckTop - 42) $neckTop (Color 255 240 190 150) (Color 255 175 115 80)), $cork)
         $g.DrawPath((Pen 255 110 65 30 3), $cork)
+        if ($Hardened) {
+            # rivets along both straps, inside the body
+            foreach ($yy in @(($by - 62), ($by + 38))) {
+                for ($t = 15; $t -le 165; $t += 18.75) {
+                    $rx = $c + ($bw / 2 + 10) * [Math]::Cos($t * [Math]::PI / 180)
+                    $ry = $yy + 22 * [Math]::Sin($t * [Math]::PI / 180)
+                    $dy = ($ry - $by) / ($bh / 2)
+                    $inside = ($bw / 2 - 12) * [Math]::Sqrt([Math]::Max(0, 1 - $dy * $dy))
+                    if ([Math]::Abs($rx - $c) -lt $inside) { Rivet $rx $ry 5.5 'gold' }
+                }
+            }
+            Rivets @(($c - 40), ($c - 13), ($c + 13), ($c + 40)) ($by - $bh / 2 - 9) 4.5 'iron'
+            Rivets @(($c - 28), $c, ($c + 28)) ($neckTop + 4) 4 'iron'
+        }
         Check ($c + 112) ($c + 108) 44
     }
     'potion-pyramid' {
@@ -301,6 +380,13 @@ switch ($Style) {
         $g.DrawPath((Pen 255 225 240 255 8), $path)
         # highlight
         $g.FillEllipse((Brush 120 255 255 255), $c - 70, $c + 10, 28, 60)
+        if ($Hardened) {
+            Band $path ($c - 24) 28 'iron'
+            Rivets @(($c - 62), ($c - 21), ($c + 21), ($c + 62)) ($c - 10) 6 'iron'
+            Band $path ($c + 96) 22 'iron'
+            Rivets @(($c - 56), $c, ($c + 56)) ($c + 107) 5 'iron'
+            $g.DrawPath((Pen 255 25 25 32 3), $path)
+        }
         Check ($c + 100) ($c + 96) 46
     }
     'flask' {
@@ -326,6 +412,17 @@ switch ($Style) {
         $g.DrawLine($silver, $c - 30, $neckTop, $c - 30, $cy - $r + 12)
         $g.DrawLine($silver, $c + 30, $neckTop, $c + 30, $cy - $r + 12)
         $g.FillEllipse((Brush 110 255 255 255), $c - 80, $cy - 60, 26, 70)
+        if ($Hardened) {
+            # an iron cage: one band round the middle, one down the front, a riveted collar on the neck
+            VBand $body ($c - 12) 24 'iron'
+            Band $body ($cy - 12) 24 'iron'
+            Rivets @(($c - 92), ($c - 50), ($c + 50), ($c + 92)) $cy 6 'iron'
+            Rivet $c $cy 7 'iron'
+            Rivet $c ($cy - 72) 6 'iron'
+            Rivet $c ($cy + 72) 6 'iron'
+            $g.DrawPath((Pen 255 25 25 32 3), $body)
+            Plate ($c - 38) ($cy - $r - 8) 76 20 'iron'
+        }
     }
 }
 
