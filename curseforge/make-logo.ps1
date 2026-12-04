@@ -4,10 +4,15 @@
 #   .\curseforge\make-logo.ps1                    # the chosen style, to curseforge\logo.png
 #   .\curseforge\make-logo.ps1 -Style flask -Out dist\logo-flask.png
 #
-# Styles: goblet (a goblet of mana water with a green check), drop (a mana drop with a level line),
-# flask (a round flask of mana).
+# Styles, all with the green check unless noted:
+#   goblet        a silver goblet of mana water (the chosen logo)
+#   goblet-gold   the goblet in gold with sparkles
+#   flute         a tall flute glass with sparkles
+#   potion-round  a squat round potion bottle with gold straps, collar and cork
+#   potion-pyramid a pyramid flask with gold edges, a patterned gold base and a gold stopper
+#   drop, flask   early drafts (drop has a check; flask has none)
 param(
-    [ValidateSet('goblet', 'drop', 'flask')]
+    [ValidateSet('goblet', 'goblet-gold', 'flute', 'potion-round', 'potion-pyramid', 'drop', 'flask')]
     [string]$Style = 'goblet',
     [string]$Out = (Join-Path $PSScriptRoot 'logo.png')
 )
@@ -75,32 +80,160 @@ function Drop($x, $y, $h, $alpha) {
     $path
 }
 
-switch ($Style) {
-    'goblet' {
-        # cup: a bowl wider at the top, on a stem and a foot
-        $top = $c - 120; $rim = 112; $bowlBottom = $c + 30
-        $bowl = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $bowl.AddLine((P ($c - $rim) $top), (P ($c + $rim) $top))
-        $bowl.AddBezier((P ($c + $rim) $top), (P ($c + $rim) ($top + 90)), (P ($c + 60) ($bowlBottom)), (P $c $bowlBottom))
-        $bowl.AddBezier((P $c $bowlBottom), (P ($c - 60) ($bowlBottom)), (P ($c - $rim) ($top + 90)), (P ($c - $rim) $top))
-        $bowl.CloseFigure()
-        $g.FillPath((VGradient $top $bowlBottom (Color 70 220 235 255) (Color 70 120 150 200)), $bowl)
-        # mana water: clip to the bowl below the waterline
-        $state = $g.Save()
-        $g.SetClip($bowl)
-        $water = $top + 38
-        $g.FillRectangle((VGradient $water $bowlBottom $waterTop $waterBottom), $c - $rim, $water, $rim * 2, $bowlBottom - $water + 2)
-        $g.FillEllipse((Brush 200 210 245 255), $c - $rim + 6, $water - 9, ($rim - 6) * 2, 18)
-        $g.Restore($state)
-        # silver outline, stem and foot
-        $silver = Pen 255 225 232 245 9
-        $g.DrawPath($silver, $bowl)
+function Gold($top, $bottom) { VGradient $top $bottom (Color 255 255 228 140) (Color 255 165 105 25) }
+function GoldPen($w) { Pen 255 110 65 10 $w }
+
+function Sparkle($x, $y, $r, $alpha) {
+    $star = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $k = $r * 0.22
+    $star.AddPolygon([System.Drawing.PointF[]]@(
+        (P $x ($y - $r)), (P ($x + $k) ($y - $k)), (P ($x + $r) $y), (P ($x + $k) ($y + $k)),
+        (P $x ($y + $r)), (P ($x - $k) ($y + $k)), (P ($x - $r) $y), (P ($x - $k) ($y - $k))))
+    $g.FillEllipse((Brush ([int]($alpha * 0.25)) 180 230 255), $x - $r * 0.6, $y - $r * 0.6, $r * 1.2, $r * 1.2)
+    $g.FillPath((Brush $alpha 235 248 255), $star)
+}
+
+function Motes() {
+    # soft blue specks, like magic in the air
+    $rnd = New-Object System.Random 7
+    for ($i = 0; $i -lt 26; $i++) {
+        $a = $rnd.NextDouble() * 2 * [Math]::PI
+        $d = 70 + $rnd.NextDouble() * 105
+        $r = 3 + $rnd.NextDouble() * 6
+        $g.FillEllipse((Brush (60 + $rnd.Next(80)) 90 180 255), $c + [Math]::Cos($a) * $d - $r, $c + [Math]::Sin($a) * $d - $r, $r * 2, $r * 2)
+    }
+}
+
+# Liquid inside a shape: clip, fill below the level, add a lighter surface ellipse.
+function Liquid($shape, $level, $left, $width, $bottom) {
+    $state = $g.Save()
+    $g.SetClip($shape)
+    $g.FillRectangle((VGradient $level $bottom $waterTop $waterBottom), $left, $level, $width, $bottom - $level + 2)
+    $g.FillEllipse((Brush 200 210 245 255), $left + 4, $level - 9, $width - 8, 18)
+    $g.Restore($state)
+}
+
+function Goblet($metal) {
+    $top = $c - 120; $rim = 112; $bowlBottom = $c + 30
+    $bowl = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $bowl.AddLine((P ($c - $rim) $top), (P ($c + $rim) $top))
+    $bowl.AddBezier((P ($c + $rim) $top), (P ($c + $rim) ($top + 90)), (P ($c + 60) ($bowlBottom)), (P $c $bowlBottom))
+    $bowl.AddBezier((P $c $bowlBottom), (P ($c - 60) ($bowlBottom)), (P ($c - $rim) ($top + 90)), (P ($c - $rim) $top))
+    $bowl.CloseFigure()
+    $g.FillPath((VGradient $top $bowlBottom (Color 70 220 235 255) (Color 70 120 150 200)), $bowl)
+    Liquid $bowl ($top + 38) ($c - $rim) ($rim * 2) $bowlBottom
+    if ($metal -eq 'gold') {
+        $g.DrawPath((GoldPen 12), $bowl)
+        $g.DrawPath((Pen 255 255 215 110 6), $bowl)
+        $g.FillRectangle((Gold $bowlBottom ($c + 105)), $c - 13, $bowlBottom, 26, 75)
+        $g.DrawRectangle((GoldPen 3), $c - 13, $bowlBottom, 26, 75)
+        $g.FillEllipse((Gold ($c + 95) ($c + 135)), $c - 82, $c + 98, 164, 36)
+        $g.DrawEllipse((GoldPen 4), $c - 82, $c + 98, 164, 36)
+        $g.FillEllipse((Gold ($bowlBottom - 8) ($bowlBottom + 16)), $c - 30, $bowlBottom - 6, 60, 20)
+        $g.DrawEllipse((Pen 255 255 215 110 6), $c - $rim, $top - 12, $rim * 2, 24)
+    } else {
+        $g.DrawPath((Pen 255 225 232 245 9), $bowl)
         $g.DrawEllipse((Pen 255 225 232 245 6), $c - $rim, $top - 12, $rim * 2, 24)
         $g.FillRectangle((VGradient $bowlBottom ($c + 105) (Color 255 230 236 248) (Color 255 140 150 170)), $c - 12, $bowlBottom, 24, 75)
         $g.FillEllipse((VGradient ($c + 95) ($c + 135) (Color 255 235 240 250) (Color 255 120 130 150)), $c - 80, $c + 98, 160, 34)
-        # a falling drop and the check
-        [void](Drop $c ($top - 62) 50 255)
+    }
+}
+
+switch ($Style) {
+    'goblet' {
+        Goblet 'silver'
+        [void](Drop $c ($c - 182) 50 255)
         Check ($c + 108) ($c + 92) 44
+    }
+    'goblet-gold' {
+        Motes
+        Goblet 'gold'
+        Sparkle ($c - 128) ($c - 120) 22 255
+        Sparkle ($c + 135) ($c - 95) 15 230
+        Sparkle ($c - 105) ($c + 70) 12 200
+        Check ($c + 108) ($c + 92) 44
+    }
+    'flute' {
+        # a tall narrow glass that tapers to the stem
+        $top = $c - 148; $rim = 60; $bowlBottom = $c + 52
+        $glass = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $glass.AddLine((P ($c - $rim) $top), (P ($c + $rim) $top))
+        $glass.AddBezier((P ($c + $rim) $top), (P ($c + $rim + 4) ($top + 120)), (P ($c + 26) ($bowlBottom - 10)), (P $c $bowlBottom))
+        $glass.AddBezier((P $c $bowlBottom), (P ($c - 26) ($bowlBottom - 10)), (P ($c - $rim - 4) ($top + 120)), (P ($c - $rim) $top))
+        $glass.CloseFigure()
+        $g.FillPath((Brush 60 200 230 255), $glass)
+        Liquid $glass ($top + 45) ($c - $rim - 6) ($rim * 2 + 12) $bowlBottom
+        $teal = Pen 255 150 235 225 8
+        $g.DrawPath($teal, $glass)
+        $g.DrawEllipse((Pen 255 150 235 225 5), $c - $rim, $top - 9, $rim * 2, 18)
+        $g.FillRectangle((VGradient $bowlBottom ($c + 125) (Color 255 170 240 230) (Color 255 60 150 150)), $c - 8, $bowlBottom, 16, 72)
+        $g.FillEllipse((VGradient ($c + 110) ($c + 140) (Color 255 170 240 230) (Color 255 60 150 150)), $c - 62, $c + 112, 124, 28)
+        $g.FillEllipse((Brush 120 255 255 255), $c - 40, $top + 30, 14, 80)
+        Sparkle ($c - 110) ($c - 110) 24 255
+        Sparkle ($c + 100) ($c - 140) 16 240
+        Sparkle ($c + 115) ($c - 20) 13 220
+        Sparkle ($c - 95) ($c + 40) 14 220
+        Check ($c + 100) ($c + 95) 44
+    }
+    'potion-round' {
+        Motes
+        # squat round body
+        $bw = 250; $bh = 205; $by = $c + 45
+        $body = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $body.AddEllipse($c - $bw / 2, $by - $bh / 2, $bw, $bh)
+        $g.FillPath((Brush 70 160 200 255), $body)
+        Liquid $body ($by - 35) ($c - $bw / 2) $bw ($by + $bh / 2)
+        # gold straps wrapping the body (lower halves of flat ellipses, clipped to the body)
+        $state = $g.Save()
+        $g.SetClip($body)
+        foreach ($yy in @(($by - 62), ($by + 38))) {
+            $g.DrawArc((Pen 255 110 65 10 16), [single]($c - $bw / 2 - 10), [single]($yy - 22), [single]($bw + 20), 44, 0, 180)
+            $g.DrawArc((Pen 255 240 195 90 9), [single]($c - $bw / 2 - 10), [single]($yy - 22), [single]($bw + 20), 44, 0, 180)
+        }
+        $g.Restore($state)
+        $g.DrawPath((Pen 255 205 225 255 7), $body)
+        $g.FillEllipse((Brush 130 255 255 255), $c - 92, $by - 40, 24, 70)
+        # neck, gold collar and cork
+        $neckTop = $by - $bh / 2 - 62
+        $g.FillRectangle((Brush 90 170 210 255), $c - 30, $neckTop, 60, 66)
+        $g.DrawLine((Pen 255 205 225 255 5), $c - 30, $neckTop, $c - 30, $by - $bh / 2 + 6)
+        $g.DrawLine((Pen 255 205 225 255 5), $c + 30, $neckTop, $c + 30, $by - $bh / 2 + 6)
+        $g.FillRectangle((Gold ($by - $bh / 2 - 22) ($by - $bh / 2 + 4)), $c - 52, $by - $bh / 2 - 22, 104, 26)
+        $g.DrawRectangle((GoldPen 3), $c - 52, $by - $bh / 2 - 22, 104, 26)
+        $g.FillRectangle((Gold ($neckTop - 6) ($neckTop + 12)), $c - 40, $neckTop - 4, 80, 16)
+        $g.DrawRectangle((GoldPen 3), $c - 40, $neckTop - 4, 80, 16)
+        $cork = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $cork.AddPolygon([System.Drawing.PointF[]]@((P ($c - 26) ($neckTop - 4)), (P ($c - 32) ($neckTop - 42)), (P ($c + 32) ($neckTop - 42)), (P ($c + 26) ($neckTop - 4))))
+        $g.FillPath((VGradient ($neckTop - 42) $neckTop (Color 255 240 190 150) (Color 255 175 115 80)), $cork)
+        $g.DrawPath((Pen 255 110 65 30 3), $cork)
+        Check ($c + 112) ($c + 108) 44
+    }
+    'potion-pyramid' {
+        Motes
+        $apexY = $c - 85; $baseY = $c + 92; $half = 115
+        $body = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $body.AddPolygon([System.Drawing.PointF[]]@((P ($c - 22) $apexY), (P ($c + 22) $apexY), (P ($c + $half) $baseY), (P ($c - $half) $baseY)))
+        $g.FillPath((Brush 70 160 200 255), $body)
+        Liquid $body ($c + 5) ($c - $half) ($half * 2) $baseY
+        # facet line down the middle for a cut-glass look
+        $g.DrawLine((Pen 90 220 240 255 3), $c, $apexY + 4, $c, $baseY)
+        $g.FillPolygon((Brush 90 255 255 255), [System.Drawing.PointF[]]@((P ($c - 18) ($apexY + 12)), (P ($c - 8) ($apexY + 12)), (P ($c - 70) ($baseY - 30)), (P ($c - 92) ($baseY - 30))))
+        $g.DrawPath((GoldPen 14), $body)
+        $g.DrawPath((Pen 255 250 205 100 7), $body)
+        # patterned gold base
+        $g.FillRectangle((Gold ($baseY - 6) ($baseY + 34)), $c - $half - 12, $baseY - 6, ($half + 12) * 2, 38)
+        $g.DrawRectangle((GoldPen 4), $c - $half - 12, $baseY - 6, ($half + 12) * 2, 38)
+        for ($x = $c - $half - 8; $x -lt $c + $half + 10; $x += 28) {
+            $g.FillPolygon((Brush 200 120 70 15), [System.Drawing.PointF[]]@((P $x ($baseY + 26)), (P ($x + 9) ($baseY + 4)), (P ($x + 18) ($baseY + 26))))
+        }
+        # gold stopper
+        $g.FillRectangle((Gold ($apexY - 52) $apexY), $c - 22, $apexY - 46, 44, 48)
+        $g.DrawRectangle((GoldPen 3), $c - 22, $apexY - 46, 44, 48)
+        $g.FillRectangle((Gold ($apexY - 68) ($apexY - 44)), $c - 32, $apexY - 66, 64, 22)
+        $g.DrawRectangle((GoldPen 3), $c - 32, $apexY - 66, 64, 22)
+        Sparkle ($c + 95) ($c - 120) 18 240
+        Sparkle ($c - 120) ($c - 60) 13 220
+        Check ($c + 116) ($c + 30) 42
     }
     'drop' {
         $h = 290
