@@ -6,6 +6,8 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-05
+
 ### Added
 - **First-sight guesses.** A mob you've never fought, with no similar mobs learned yet, now gets Drink or OK
   straight away. The guess comes from every kill so far, scaled by the mob's level compared with yours (about 10%
