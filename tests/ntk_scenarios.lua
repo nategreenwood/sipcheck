@@ -113,13 +113,46 @@ W.secretMana = true
 fireAll("UNIT_POWER_UPDATE", "player")
 
 print("== NTK option off: back to the own box")
-ntk.db.nameplates.sipcheck.enabled = false
+-- NTK 2.5 turned the on/off switch into a choice (plate, own box, hidden); older NTK still reads `enabled`
+local sipCfg = ntk.db.nameplates.sipcheck
+local function SipWhere(mode)
+    if NP.SipMode then sipCfg.mode = mode else sipCfg.enabled = mode == "plate" end
+    if NP.SipSettingsChanged then NP.SipSettingsChanged() end
+end
+SipWhere("box")
 check(pcall(NP.Reload), "NTK settings reload ran")
 check(not d.sip.shown and not d.sipDrink.shown and W.indicator.shown, "plate text hidden, own box shown")
 check(ns.Displays()[1].on == false, "SipCheck sees NTK's line is off")
-ntk.db.nameplates.sipcheck.enabled = true
+SipWhere("plate")
 check(pcall(NP.Reload), "NTK settings reload ran")
 check(d.sip.shown and not W.indicator.shown, "on again: plate text back")
+
+if NP.SipMode then
+    print("== NTK 2.5: hidden everywhere, and the plate text in your own words")
+    SipWhere("hide")
+    check(pcall(NP.Reload), "NTK settings reload ran")
+    check(not d.sip.shown and not d.sipDrink.shown and not W.indicator.shown, "hidden: no plate text and no own box")
+    check(ns.Displays()[1].on == true and ns.Displays()[1].where:find("nowhere"), "SipCheck's options say where: " ..
+        tostring(ns.Displays()[1].where))
+    SipWhere("plate")
+    sipCfg.format = "{cost}/{max} ({percent})"
+    SipWhere("plate")
+    check(d.sip.text == "300/1000 (36%)", "custom text: " .. tostring(d.sip.text))
+    check(d.sipDrink.shown or d.sipOK.shown, "the Drink / OK word still shows")
+    sipCfg.words = false
+    SipWhere("plate")
+    check(not d.sipDrink.shown and not d.sipOK.shown and d.sip.text == "300/1000 (36%)", "word off: only the text")
+    sipCfg.format, sipCfg.words = "", true
+    SipWhere("plate")
+    check(d.sip.text == "" and (d.sipDrink.shown or d.sipOK.shown), "empty text: only the word")
+    sipCfg.format = "~{cost} mana ({source})"
+    SipWhere("plate")
+    check(d.sip.text == "~300 mana (3 kills)", "default text back: " .. tostring(d.sip.text))
+    local old = { enabled = false }
+    ntk.db.nameplates.sipcheck = old
+    check(NP.SipMode() == "box" and old.mode == "box", "an older 'off' becomes Own box")
+    ntk.db.nameplates.sipcheck = sipCfg
+end
 
 print("== learning: one coloured word and the cost, centred")
 ns.db.npcs[9001].n = 1
@@ -270,6 +303,23 @@ else
         "first-sight guess (SipCheck 2.3)")
     check(TT.SipText({ estimate = 310, kills = 1, guess = true, text = "~310 mana (1 kill + guess)" }) == "Mana: ~310 (1 kill + guess)",
         "one kill blended with a guess")
+    if TT.SIP_FORMAT then
+        print("== tooltips (NTK 2.5): the SipCheck line in your own words")
+        local sc = cfg.lines.sipcheck
+        sc.format = "MP {cost} of {max}, {source}"
+        check(TT.SipText(info.sip) == "MP 300 of 1000, 3 kills", "custom text: " .. TT.SipText(info.sip))
+        check(TT.SipText({ kind = "LEARNING", text = "no kills yet" }) == "MP no kills yet", "nothing learned keeps the "
+            .. "text before the first placeholder: " .. TT.SipText({ kind = "LEARNING", text = "no kills yet" }))
+        sc.format = "{name}: {need} wanted"
+        check(TT.SipText(info.sip) == "Kobold Geomancer: 360 wanted", "name and need: " .. TT.SipText(info.sip))
+        sc.words = false
+        local wl = TT.BuildUnitLines(info, cfg, {}, "all")
+        local found
+        for _, l in ipairs(wl) do if l.key == "sipcheck" then found = l end end
+        check(found and not found.verdict and not found.hasRight, "word off: no Drink / OK on the right")
+        sc.format, sc.words = TT.SIP_FORMAT, true
+        check(TT.SipText(info.sip) == "Mana: ~300 (3 kills)", "default text back")
+    end
 
     print("== tooltips: the real tooltip, rewritten in place")
     local data = GameMobTooltip("mouseover", "Rare spawn! (another addon)")
