@@ -6,6 +6,15 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+### Fixed
+- Fights weren't learned when you cast a spell the game has no cost data for (a weapon proc, an item or an
+  internal spell): SipCheck took it for a hidden cost and skipped the whole fight, so mobs stayed on Learning.
+  Those spells now count as free.
+
+### Added
+- SipCheck keeps the last 20 fights and what became of them (learned, or why not) in its saved data, so a fight
+  that wasn't learned can be looked into afterwards.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added

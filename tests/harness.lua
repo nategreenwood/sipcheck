@@ -11,7 +11,7 @@ local function Secret(v) return setmetatable({ [secretMeta] = v }, secretMeta) e
 local SECRET = Secret(nil)
 -- secretMana: current mana hidden at all times (WoW Forever); max mana is only hidden in combat
 local W = { now = 100, combat = false, secretCombat = true, secretMana = true, mana = 1000, maxMana = 1000, level = 10,
-    timers = {}, units = {}, printed = {}, spellCosts = {} }
+    timers = {}, units = {}, printed = {}, spellCosts = {}, noCostData = {} }
 _G.W = W
 function W.Secret(v) return Secret(v) end
 function W.Reveal(v)
@@ -77,6 +77,7 @@ end
 -- spell costs: W.spellCosts[id] = mana; hidden in combat when W.secretCostInCombat, always when W.secretCostAlways
 C_Spell = {}
 function C_Spell.GetSpellPowerCost(id)
+    if W.noCostData[id] then return nil end -- procs and internal spells: the real API gives nothing at all
     local cost = W.spellCosts[id]
     if cost == nil then return {} end
     if W.secretCostAlways or (W.combat and W.secretCostInCombat) then cost = Secret(cost) end

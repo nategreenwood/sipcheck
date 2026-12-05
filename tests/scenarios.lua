@@ -122,6 +122,35 @@ check(ns.db.npcs[1301] == nil, "fight with an unreadable cost not recorded")
 check(why:find("couldn't be read"), "debug says why: " .. why)
 W.secretCostInCombat, W.secretCostAlways = false, false
 
+print("== a proc with no cost data at all counts as free")
+W.noCostData[49999] = true
+W.units.target = Mob(1401, "Kobold Tunneler")
+W.fire("PLAYER_TARGET_CHANGED")
+Cast(60)
+W.advance(1)
+W.combat = true; W.units.target.threat = true; W.units.target.targetsMe = true
+W.fire("PLAYER_REGEN_DISABLED")
+W.advance(1)
+W.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-4-5-proc", 49999) -- e.g. a weapon imbue's proc
+Cast(140)
+W.units.target.dead = true
+W.fire("CHAT_MSG_COMBAT_HOSTILE_DEATH", "You have slain Kobold Tunneler!")
+W.advance(2)
+W.combat = false; W.fire("PLAYER_REGEN_ENABLED"); W.advance(1)
+check(ns.db.npcs[1401] and ns.db.npcs[1401].avg == 200, "learned 200 with a cost-less proc in the fight, got " ..
+    tostring(ns.db.npcs[1401] and ns.db.npcs[1401].avg))
+
+print("== the saved fight log says what happened to each fight")
+local log = ns.db.log or {}
+local sawSkip, sawLearn = false, false
+for _, line in ipairs(log) do
+    if line:find("not learned: the mana cost of %d+ spell%(s%) couldn.t be read %(spell [%d, ]+%)") then sawSkip = true end
+    if line:find("learned: 200 mana over 1 kill%(s%)") and line:find("Kobold Tunneler %(dead%)") then sawLearn = true end
+end
+check(sawSkip, "skipped fight logged with the unreadable spell")
+check(sawLearn, "learned fight logged with its mob: " .. tostring(log[#log]))
+check(#log <= 20, "log kept short")
+
 print("== advice: the game shows Drink below the threshold, OK from it up")
 W.maxMana, W.mana = 1000, 350 -- need 320 * 1.2 = 384 of 1000
 W.units.target = Mob(1001, "Kobold Miner")

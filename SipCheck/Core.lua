@@ -84,6 +84,11 @@ function ns.ManaCost(spellID)
     if type(spellID) ~= "number" then return nil end
     local getter = (C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost
     local ok, costs = pcall(getter, spellID)
+    if ok and type(costs) == "nil" then
+        -- no cost data at all (procs, item and internal spells): it costs no mana
+        costCache[spellID] = 0
+        return 0
+    end
     costs = ok and Plain(costs) or nil
     if type(costs) == "table" then
         local total, readable = 0, true
@@ -442,13 +447,38 @@ local function ApplyDeaths(f)
     end
 end
 
-local function Skip(why)
+-- The last fights and what became of them, kept in the saved data so a fight that wasn't learned can be explained
+-- after the fact (/sc debug shows them as they happen).
+local LOG_SIZE = 20
+local function LogFight(f, line)
+    local log = ns.db.log
+    if type(log) ~= "table" then log = {}; ns.db.log = log end
+    local mobs = {}
+    for _, m in pairs(f.mobs) do
+        mobs[#mobs + 1] = (m.name or "?") .. (m.dead and " (dead)" or m.confirmed and " (fighting)" or "")
+    end
+    local deaths = {}
+    for name, n in pairs(f.deaths) do deaths[#deaths + 1] = name .. " x" .. n end
+    log[#log + 1] = string.format("%s | %s | %d cast(s): %s | mobs: %s | death lines: %s", date("%H:%M:%S"), line,
+        #f.casts, table.concat(f.casts, " "), table.concat(mobs, ", "), table.concat(deaths, ", "))
+    while #log > LOG_SIZE do table.remove(log, 1) end
+end
+
+local function Skip(f, why)
+    LogFight(f, "not learned: " .. why)
     ns.Debug("fight not learned: " .. why)
 end
 
 local function Resolve(f, spent, missing)
-    if Read(UnitIsDeadOrGhost, "player") == true then return Skip("you died") end
-    if missing > 0 then return Skip("the mana cost of " .. missing .. " spell(s) couldn't be read") end
+    if Read(UnitIsDeadOrGhost, "player") == true then return Skip(f, "you died") end
+    if missing > 0 then
+        local ids = {}
+        for _, id in ipairs(f.casts) do
+            if not ns.ManaCost(id) then ids[#ids + 1] = tostring(id) end
+        end
+        return Skip(f, "the mana cost of " .. missing .. " spell(s) couldn't be read (spell " ..
+            table.concat(ids, ", ") .. ")")
+    end
     Scan(f)
     ApplyDeaths(f)
     local dead, alive = {}, 0
@@ -456,15 +486,18 @@ local function Resolve(f, spent, missing)
     for _, m in pairs(f.mobs) do
         if m.dead then
             dead[#dead + 1] = m
-            if m.tapDenied then return Skip((m.name or "a mob") .. " was tagged by someone else") end
+            if m.tapDenied then return Skip(f, (m.name or "a mob") .. " was tagged by someone else") end
         elseif m.confirmed or (m.candidate and useCandidates) then
             alive = alive + 1
         end
     end
-    if #dead == 0 then return Skip("no kill seen") end
-    if alive > 0 then return Skip(alive .. " mob(s) still alive (fled, evaded or ran)") end
-    if #dead > 1 and ns.db.settings.multi == "skip" then return Skip(#dead .. " mobs killed (multi-mob fights off)") end
-    if #dead > MAX_SPLIT then return Skip(#dead .. " mobs killed at once") end
+    if #dead == 0 then return Skip(f, "no kill seen") end
+    if alive > 0 then return Skip(f, alive .. " mob(s) still alive (fled, evaded or ran)") end
+    if #dead > 1 and ns.db.settings.multi == "skip" then
+        return Skip(f, #dead .. " mobs killed (multi-mob fights off)")
+    end
+    if #dead > MAX_SPLIT then return Skip(f, #dead .. " mobs killed at once") end
+    LogFight(f, string.format("learned: %d mana over %d kill(s)", math.floor(spent + 0.5), #dead))
 
     local share = spent / #dead
     local casts = #f.casts
