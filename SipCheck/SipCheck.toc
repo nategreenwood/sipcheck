@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: |cff66ccffSipCheck|r
 ## Notes: Learns how much mana each mob costs you to kill (from the spells you cast) and tells you before the pull whether to drink first. /sc
-## Version: 1.2.0
+## Version: 2.0.0
 ## Author: Nate
 ## X-License: MIT
 ## X-Website: https://github.com/nategreenwood/sipcheck

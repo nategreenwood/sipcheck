@@ -6,6 +6,8 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-05
+
 ### Changed
 - **SipCheck works on WoW Forever now.** Forever hides your current mana from addons all the time, not only in
   combat, so 1.x could never learn anything there. SipCheck no longer reads your mana:
