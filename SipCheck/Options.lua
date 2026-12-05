@@ -1,4 +1,6 @@
 -- SipCheck options panel (Esc > Options > AddOns > SipCheck) and slash commands (/sipcheck, /sc).
+-- Every setting lives here. Where another addon shows the advice (Nate's Toolkit under the target's nameplate),
+-- that addon owns its own switch; this panel says where the advice goes and links to that addon's options.
 
 local _, ns = ...
 
@@ -19,23 +21,52 @@ StaticPopupDialogs["SIPCHECK_RESET"] = {
 
 local panel = CreateFrame("Frame")
 panel.name = "SipCheck"
+ns.optionsPanel = panel
 local controls = {}
+local WIDTH = 560     -- text width
+local LEFT = 16
 
 local function Refresh()
+    if not ns.db then return end
     for _, c in ipairs(controls) do c:Refresh() end
 end
+ns.RefreshOptions = function() if panel:IsShown() then Refresh() end end
 
-local function Check(y, label, key, tip, onChange)
+-- The panel is laid out top to bottom: each helper places its widget at the cursor `y` and moves it down.
+local y = -16
+local function Space(px) y = y - px end
+
+local function Label(template, text, x, width)
+    local fs = panel:CreateFontString(nil, "ARTWORK", template)
+    fs:SetPoint("TOPLEFT", x or LEFT, y)
+    fs:SetJustifyH("LEFT")
+    fs:SetWidth(width or WIDTH)
+    fs:SetText(text or "")
+    return fs
+end
+
+local function Heading(text)
+    Space(10)
+    local fs = Label("GameFontNormal", text)
+    local line = panel:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(1, 0.82, 0, 0.25)
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", LEFT, y - 16)
+    line:SetWidth(WIDTH)
+    Space(24)
+    return fs
+end
+
+local function Check(label, key, hint, onChange)
     local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    cb:SetPoint("TOPLEFT", 16, y)
-    local text = cb.Text or cb.text or cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    cb:SetSize(24, 24)
+    cb:SetPoint("TOPLEFT", LEFT - 2, y + 2)
+    local text = type(cb.Text) == "table" and cb.Text or type(cb.text) == "table" and cb.text
+        or cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     text:ClearAllPoints()
     text:SetPoint("LEFT", cb, "RIGHT", 4, 0)
     text:SetFontObject("GameFontHighlight")
     text:SetText(label)
-    local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    hint:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -2)
-    hint:SetText(tip or "")
     cb:SetScript("OnClick", function(self)
         S()[key] = self:GetChecked() and true or false
         if onChange then onChange() end
@@ -43,34 +74,40 @@ local function Check(y, label, key, tip, onChange)
     end)
     function cb:Refresh() self:SetChecked(S()[key] and true or false) end
     controls[#controls + 1] = cb
+    Space(22)
+    if hint then
+        Label("GameFontDisableSmall", hint, LEFT + 28, WIDTH - 28)
+        Space(16)
+    end
+    Space(6)
     return cb
 end
 
-local function Slider(y, label, key, minV, maxV, step, fmt, tip)
+local function Slider(label, key, minV, maxV, step, fmt, hint)
     local holder = CreateFrame("Frame", nil, panel)
-    holder:SetSize(260, 52)
-    holder:SetPoint("TOPLEFT", 22, y)
+    holder:SetSize(280, 36)
+    holder:SetPoint("TOPLEFT", LEFT + 4, y)
     local title = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     title:SetPoint("TOPLEFT")
     title:SetText(label)
     local value = holder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     value:SetPoint("TOPRIGHT")
-    local hint = holder:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    hint:SetPoint("TOPLEFT", 0, -38)
-    hint:SetText(tip or "")
 
     local s = CreateFrame("Slider", nil, holder)
     s:SetOrientation("HORIZONTAL")
-    s:SetSize(260, 18)
+    s:SetSize(280, 18)
     s:SetPoint("TOPLEFT", 0, -16)
     s:SetMinMaxValues(minV, maxV)
     s:SetValueStep(step)
     if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
     s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
     s:GetThumbTexture():SetSize(32, 32)
-    local track = s:CreateTexture(nil, "BACKGROUND")
+    local edge = s:CreateTexture(nil, "BACKGROUND")
+    edge:SetPoint("LEFT", -1, 0); edge:SetPoint("RIGHT", 1, 0); edge:SetHeight(8)
+    edge:SetColorTexture(0.45, 0.45, 0.5, 0.6)
+    local track = s:CreateTexture(nil, "BORDER")
     track:SetPoint("LEFT"); track:SetPoint("RIGHT"); track:SetHeight(6)
-    track:SetColorTexture(0.15, 0.15, 0.18, 0.95)
+    track:SetColorTexture(0.1, 0.1, 0.12, 0.95)
     s:EnableMouseWheel(true)
     s:SetScript("OnMouseWheel", function(self, delta)
         self:SetValue(math.max(minV, math.min(maxV, self:GetValue() + delta * step)))
@@ -90,65 +127,107 @@ local function Slider(y, label, key, minV, maxV, step, fmt, tip)
         self.updating = false
     end
     controls[#controls + 1] = holder
+    -- the hint sits to the right of the slider, so each slider takes one row
+    if hint then
+        local fs = Label("GameFontDisableSmall", hint, LEFT + 300, WIDTH - 300)
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", s, "RIGHT", 16, 0)
+    end
+    Space(44)
     return holder
 end
 
-local function Button(x, y, label, onClick)
-    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    b:SetSize(150, 24)
-    b:SetPoint("TOPLEFT", x, y)
-    b:SetText(label)
-    b:SetScript("OnClick", onClick)
-    return b
+-- A row of buttons: { { label, onClick, width }, ... }. Returns the buttons.
+local function Buttons(list)
+    local x, out = LEFT, {}
+    for _, b in ipairs(list) do
+        local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+        btn:SetSize(b[3] or 140, 22)
+        btn:SetPoint("TOPLEFT", x, y)
+        btn:SetText(b[1])
+        btn:SetScript("OnClick", b[2])
+        x = x + (b[3] or 140) + 8
+        out[#out + 1] = btn
+    end
+    Space(30)
+    return out
+end
+
+local function Version()
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    if type(get) ~= "function" then return nil end
+    local ok, v = pcall(get, "SipCheck", "Version")
+    return ok and type(v) == "string" and v or nil
 end
 
 local built = false
 local function Build()
     if built then return end
     built = true
-    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("SipCheck")
-    local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-    sub:SetWidth(560)
-    sub:SetJustifyH("LEFT")
-    sub:SetText("Learns how much mana each mob costs you to kill (from the spells you cast), then says Drink or OK "
-        .. "when you target the next one. Data is saved per character. /sc status lists what it has learned.")
+    local title = Label("GameFontNormalLarge", "SipCheck", LEFT, 200)
+    local version = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    version:SetPoint("BOTTOMLEFT", title, "BOTTOMRIGHT", 6, 1)
+    version:SetText(Version() and ("v" .. Version()) or "")
+    title:SetWidth(title:GetStringWidth() + 2)
+    Space(24)
+    Label("GameFontHighlightSmall", "Learns how much mana each mob costs you to kill, then says Drink or OK when you "
+        .. "target the next one, out of combat. Saved per character.")
+    Space(26)
 
-    Check(-64, "Enabled", "enabled", "Learn from fights and show the indicator.")
-    Slider(-110, "Safety margin", "margin", 0, 100, 5, function(v) return v .. "%" end,
-        "Mana wanted on top of the expected cost before it says OK.")
-    Slider(-172, "Kills before advising", "minKills", 1, 10, 1, function(v) return tostring(v) end,
-        "Until then the indicator says Learning.")
-    Check(-236, "Report each learned kill in chat", "report", "One line per kill with the new average.")
-    local multi = Check(-276, "Learn from fights with several kills", "multi", "The mana is split evenly between "
-        .. "the mobs that died. Off: those fights are not recorded.")
+    Heading("Advice")
+    Check("Enabled", "enabled", "Off: SipCheck stops learning and shows nothing. /sc on and /sc off do the same.")
+    Slider("Safety margin", "margin", 0, 100, 5, function(v) return v .. "%" end,
+        "Mana wanted on top of the usual cost before it says OK.")
+    Slider("Kills before advice", "minKills", 1, 10, 1, function(v) return tostring(v) end,
+        "Until then it says Learning.")
+
+    Heading("Where it shows")
+    local where = Label("GameFontHighlightSmall", "")
+    Space(30)
+    local row = Buttons({
+        { "Move box", function() ns.SetLocked(not S().locked) end, 120 },
+        { "Reset position", function() ns.ResetPosition() end, 120 },
+        { "", function(self) if self.open then pcall(self.open) end end, 170 },
+    })
+    local move, link = row[1], row[3]
+    panel.where, panel.move, panel.link = where, move, link -- for the tests
+    controls[#controls + 1] = { Refresh = function()
+        move:SetText(S().locked and "Move box" or "Done moving")
+        local on, off = {}, nil
+        link.open = nil
+        for _, d in ipairs(ns.Displays()) do
+            if d.on then on[#on + 1] = d else off = off or d end
+            if d.options and not link.open then
+                link.open = d.options
+                link:SetText(d.owner .. " options")
+            end
+        end
+        if #on > 0 then
+            local d = on[1]
+            where:SetText(string.format("%s (%s); SipCheck's own box otherwise.",
+                (d.where or "Shown by another addon"):gsub("^%l", string.upper), d.owner))
+        elseif off then
+            where:SetText("SipCheck's own box, beside the target frame until you move it. " .. off.owner
+                .. " can show it " .. (off.where or "instead") .. ": turn that on in its options.")
+        else
+            where:SetText("SipCheck's own box, beside the target frame until you move it.")
+        end
+        link:SetShown(link.open ~= nil)
+    end }
+
+    Heading("Learning")
+    Check("Chat line for each learned kill", "report", nil)
+    local multi = Check("Learn from fights with several kills", "multi",
+        "The mana is split evenly between the mobs that died. Off: those fights aren't learned.")
     multi:SetScript("OnClick", function(self) S().multi = self:GetChecked() and "split" or "skip" end)
     function multi:Refresh() self:SetChecked(S().multi ~= "skip") end
-    Check(-316, "Lock indicator position", "locked", "Untick to drag the indicator somewhere else.",
-        function() ns.SetLocked(S().locked) end)
 
-    Button(16, -364, "Reset position", function()
-        S().point = nil
-        ns.PlaceFrame()
-    end)
-    Button(176, -364, "Reset learned data", function() StaticPopup_Show("SIPCHECK_RESET") end)
-    Button(336, -364, "Print status", function() ns.PrintStatus() end)
-
-    local where = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    where:SetPoint("TOPLEFT", 16, -404)
-    where:SetWidth(560)
-    where:SetJustifyH("LEFT")
-    controls[#controls + 1] = { Refresh = function()
-        local owners = ns.DisplayOwners()
-        if #owners == 0 then
-            where:SetText("The advice shows in SipCheck's own box, beside the target frame unless you move it.")
-        else
-            where:SetText("The advice shows under your target's nameplate (" .. table.concat(owners, ", ")
-                .. "). When the nameplate isn't on screen, it shows in SipCheck's own box instead.")
-        end
-    end }
+    Heading("Learned data")
+    Buttons({
+        { "List in chat", function() ns.PrintStatus() end, 120 },
+        { "Forget everything...", function() StaticPopup_Show("SIPCHECK_RESET") end, 150 },
+    })
+    Label("GameFontDisableSmall", "/sc status <name> finds one mob. /sc debug says why a fight wasn't learned.")
 end
 
 panel:SetScript("OnShow", function()
@@ -194,6 +273,17 @@ function ns.VerdictMode()
     return "not available on this client, costs only"
 end
 
+-- One line on what this client lets SipCheck read, and how Drink / OK is decided.
+function ns.ClientLine()
+    local mana = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+    local function State(fn)
+        local ok, v = pcall(fn, "player", mana)
+        return not ok and "error" or (ns.IsSecret(v) and "hidden" or ("readable (" .. tostring(v) .. ")"))
+    end
+    return string.format("%s: current mana %s, max mana %s. Drink / OK: %s.",
+        ns.InCombat() and "In combat" or "Out of combat", State(UnitPower), State(UnitPowerMax), ns.VerdictMode())
+end
+
 function ns.PrintStatus(filter)
     local db, s = ns.db, ns.db.settings
     filter = filter and filter ~= "" and filter:lower() or nil
@@ -210,7 +300,7 @@ function ns.PrintStatus(filter)
 
     ns.Say(string.format("%s, margin %d%%, advice after %d kills, multi-mob fights %s.",
         s.enabled and "on" or "|cffff6060off|r", s.margin, s.minKills, s.multi == "skip" and "skipped" or "split"))
-    print("  Max mana: " .. (ns.MaxMana() or "hidden") .. ". Drink / OK: " .. ns.VerdictMode() .. ".")
+    print("  " .. ns.ClientLine())
     if #mobs == 0 then
         print(filter and "  No learned mobs match that name." or "  No mobs learned yet: kill something.")
     end
@@ -229,7 +319,7 @@ function ns.PrintStatus(filter)
     local groups = {}
     for k, g in pairs(db.groups) do groups[#groups + 1] = { k = k, g = g } end
     table.sort(groups, function(a, b) return a.g.n > b.g.n end)
-    if #groups > 0 then print("  Fallbacks for unknown mobs:") end
+    if #groups > 0 then print("  Similar mobs (used for mobs you haven't fought yet):") end
     for i, e in ipairs(groups) do
         if i > 10 then break end
         local ctype, class, rel = strsplit("|", e.k)
@@ -244,13 +334,12 @@ end
 
 local HELP = {
     "/sc - options",
-    "/sc status [name] - learned mobs and averages",
     "/sc on | off - turn SipCheck on or off",
+    "/sc status [name] - what it has learned, and what this client lets it read",
     "/sc margin <0-100> - safety margin in %",
-    "/sc unlock | lock - move the indicator",
-    "/sc reset - forget learned data (asks first)",
-    "/sc probe - what this client lets SipCheck read",
-    "/sc debug - explain why a fight was not learned",
+    "/sc move - move the box (/sc lock when done)",
+    "/sc reset - forget what it has learned (asks first)",
+    "/sc debug - say why a fight wasn't learned",
 }
 
 SLASH_SIPCHECK1 = "/sipcheck"
@@ -276,21 +365,15 @@ SlashCmdList.SIPCHECK = function(msg)
         else
             ns.Say("margin is " .. s.margin .. "%. Use /sc margin <0-100>.")
         end
-    elseif cmd == "unlock" or cmd == "move" then
-        ns.SetLocked(false)
-        ns.Say("drag the indicator, then /sc lock.")
-    elseif cmd == "lock" then
-        ns.SetLocked(true)
+    elseif cmd == "move" or cmd == "unlock" or cmd == "lock" then
+        -- /sc move toggles; unlock and lock (1.x) still work
+        local lock = cmd == "lock" or (cmd == "move" and not s.locked)
+        ns.SetLocked(lock)
+        ns.Say(lock and "box locked." or "drag the box, then /sc lock.")
     elseif cmd == "reset" then
         StaticPopup_Show("SIPCHECK_RESET")
     elseif cmd == "probe" then
-        local mana = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
-        local function State(fn)
-            local ok, v = pcall(fn, "player", mana)
-            return not ok and "error" or (ns.IsSecret(v) and "hidden" or ("readable (" .. tostring(v) .. ")"))
-        end
-        ns.Say(string.format("%s: current mana %s, max mana %s. Drink / OK: %s.",
-            ns.InCombat() and "in combat" or "out of combat", State(UnitPower), State(UnitPowerMax), ns.VerdictMode()))
+        ns.Say(ns.ClientLine()) -- also the second line of /sc status
     elseif cmd == "debug" then
         ns.db.debug = not ns.db.debug
         ns.Say("debug messages " .. (ns.db.debug and "on." or "off."))

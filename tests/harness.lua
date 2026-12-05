@@ -151,6 +151,7 @@ local function NewMock()
         if k == "IsShown" then return function(self) return self.shown end end
         if k == "Show" then return function(self) self.shown = true end end
         if k == "Hide" then return function(self) self.shown = false end end
+        if k == "SetShown" then return function(self, v) self.shown = v and true or false end end
         if k == "SetScript" then return function(self, n, f) self.scripts[n] = f end end
         if k == "RegisterEvent" or k == "RegisterUnitEvent" then
             return function(self, e) self.events[e] = true end

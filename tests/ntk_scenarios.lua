@@ -38,6 +38,8 @@ local handlers = {}
 function ntk.On(event, fn) handlers[event] = handlers[event] or {}; table.insert(handlers[event], fn) end
 ntk.Visuals = { MakeAnchor = function() return CreateFrame("Frame") end, PlaceAnchor = function() end }
 ntk.PLATE_DEBUFFS, ntk.EXECUTES, ntk.INTERRUPTS = {}, {}, {}
+local openedTab
+function ntk.OpenOptions(tab) openedTab = tab end
 function ntk.Report(where, err) print("NTK error in " .. tostring(where) .. ": " .. tostring(err)) end
 local firstNtkFrame = #W.frames + 1
 for _, file in ipairs({ "Compat.lua", "Nameplates.lua" }) do
@@ -81,6 +83,18 @@ check(d and d.sip.text == "~300 mana (3 kills)", "plate text: " .. tostring(d an
 check(d.sipDrink.shown and d.sipOK.shown and d.sipDrink.text == "Drink" and d.sipOK.text == "OK", "both words placed")
 check(W.Reveal(d.sipOK.alpha) == 1 and W.Reveal(d.sipDrink.alpha) == 0, "full mana: the game shows OK")
 check(not W.indicator.shown, "own box hidden")
+check(d.sipShift == 42, "cost text shifted right by half the word (80 px mock width + 4 gap): " .. tostring(d.sipShift))
+
+print("== NTK tells SipCheck where the advice goes and links to its tab")
+local disp = ns.Displays()
+check(#disp == 1 and disp[1].owner == "Nate's Toolkit" and disp[1].on and disp[1].where == "under your target's nameplate",
+    "registered with where and on")
+disp[1].options()
+check(openedTab == "nameplates", "SipCheck's link opens NTK's Nameplates tab")
+local panel = ns.optionsPanel
+panel.scripts.OnShow(panel)
+check(panel.where.text:find("^Under your target's nameplate %(Nate's Toolkit%)") and panel.link.text == "Nate's Toolkit options",
+    "SipCheck's panel: " .. panel.where.text)
 
 print("== mana drops below the threshold: the plate flips to Drink")
 W.mana = 200
@@ -101,9 +115,18 @@ print("== NTK option off: back to the own box")
 ntk.db.nameplates.sipcheck.enabled = false
 check(pcall(NP.Reload), "NTK settings reload ran")
 check(not d.sip.shown and not d.sipDrink.shown and W.indicator.shown, "plate text hidden, own box shown")
+check(ns.Displays()[1].on == false, "SipCheck sees NTK's line is off")
 ntk.db.nameplates.sipcheck.enabled = true
 check(pcall(NP.Reload), "NTK settings reload ran")
 check(d.sip.shown and not W.indicator.shown, "on again: plate text back")
+
+print("== learning: one coloured word and the cost, centred")
+ns.db.npcs[9001].n = 1
+SipCheck.Refresh()
+check(d.sip.text:find("^|cff%x%x%x%x%x%xLearning|r  ~300 mana %(1 kill%)$") and not d.sipDrink.shown and d.sipShift == 0,
+    "plate text: " .. tostring(d.sip.text))
+ns.db.npcs[9001].n = 3
+SipCheck.Refresh()
 
 print("== combat hides it, it comes back after")
 W.combat = true

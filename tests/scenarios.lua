@@ -89,6 +89,12 @@ W.units.target = Mob(1001, "Kobold Miner")
 W.fire("PLAYER_TARGET_CHANGED")
 check(W.indicator.shown, "indicator shown for a living hostile target")
 check(W.indicator.status.text == "Learning" and W.indicator.detail.text:find("~300 mana %(1 kill%)"), "Learning ~300 (1 kill): " .. W.indicator.detail.text)
+check(W.indicator.extra.text == "advice after 3 kills" and W.indicator.extra.shown, "detail line: " .. W.indicator.extra.text)
+local learned = false
+for _, line in ipairs(W.printed) do
+    if line:find("Kobold Miner: 300 mana %(2 casts%)%. Now ~300 over 1 kill%.") then learned = true end
+end
+check(learned, "chat line for the learned kill")
 W.combat = true; W.fire("PLAYER_REGEN_DISABLED"); check(not W.indicator.shown, "hidden in combat")
 W.combat = false; W.fire("PLAYER_REGEN_ENABLED"); W.advance(1); check(W.indicator.shown, "back after combat")
 
@@ -251,6 +257,36 @@ check(W.indicator.shown, "own box shows after unregistering")
 W.mana = 1000; W.fire("UNIT_POWER_UPDATE", "player")
 W.units.target = nil; W.fire("PLAYER_TARGET_CHANGED")
 
+print("== options panel: sections, where the advice goes, move the box")
+local panel = ns.optionsPanel
+check(pcall(panel.scripts.OnShow, panel), "panel builds")
+panel.shown = true
+check(panel.where.text:find("^SipCheck's own box"), "no other display: own box. " .. panel.where.text)
+check(not panel.link.shown, "no link button without another addon's options")
+check(panel.move.text == "Move box", "move button: " .. panel.move.text)
+panel.move.scripts.OnClick(panel.move)
+check(not ns.db.settings.locked and panel.move.text == "Done moving" and W.indicator.shown, "Move box unlocks and shows the box")
+panel.move.scripts.OnClick(panel.move)
+check(ns.db.settings.locked and panel.move.text == "Move box", "Done moving locks it again")
+local opened, plateOn = 0, true
+SipCheck.RegisterDisplay("Plates", function() return false end, {
+    where = "under your target's nameplate", shows = function() return plateOn end,
+    options = function() opened = opened + 1 end })
+panel.scripts.OnShow(panel)
+check(panel.where.text:find("^Under your target's nameplate %(Plates%)"), "where: " .. panel.where.text)
+check(panel.link.shown and panel.link.text == "Plates options", "link to the other addon's options")
+panel.link.scripts.OnClick(panel.link)
+check(opened == 1, "link opens its options")
+plateOn = false
+panel.scripts.OnShow(panel)
+check(panel.where.text:find("^SipCheck's own box") and panel.where.text:find("Plates can show it"),
+    "other display turned off: own box, with a pointer. " .. panel.where.text)
+SipCheck.RegisterDisplay("Old", function() return false end) -- 2.0-style call without info still works
+check(#ns.Displays() == 2, "a display registered without info is listed")
+SipCheck.UnregisterDisplay("Plates"); SipCheck.UnregisterDisplay("Old")
+panel.shown = false
+check(type(SipCheck.OpenOptions) == "function" and pcall(SipCheck.OpenOptions), "SipCheck.OpenOptions runs")
+
 print("== status and slash commands run")
 SlashCmdList.SIPCHECK("status")
 SlashCmdList.SIPCHECK("status kobold")
@@ -258,11 +294,20 @@ SlashCmdList.SIPCHECK("probe")
 local probeLine = W.printed[#W.printed]
 check(probeLine:find("current mana hidden") and probeLine:find("max mana readable") and probeLine:find("shown by the game"),
     "probe: " .. probeLine)
+local statusLine
+SlashCmdList.SIPCHECK("status")
+for _, line in ipairs(W.printed) do if line:find("^  Out of combat: current mana hidden") then statusLine = line end end
+check(statusLine ~= nil, "status includes the client line")
 SlashCmdList.SIPCHECK("margin 30")
 check(ns.db.settings.margin == 30, "margin set to 30")
 SlashCmdList.SIPCHECK("unlock")
-check(W.indicator.shown and not ns.db.settings.locked, "unlocked indicator shown")
+check(W.indicator.shown and not ns.db.settings.locked, "unlocked box shown")
 SlashCmdList.SIPCHECK("lock")
+check(ns.db.settings.locked, "/sc lock")
+SlashCmdList.SIPCHECK("move")
+check(not ns.db.settings.locked and W.indicator.shown, "/sc move unlocks")
+SlashCmdList.SIPCHECK("move")
+check(ns.db.settings.locked, "/sc move again locks")
 SlashCmdList.SIPCHECK("help")
 ns.ResetData()
 check(next(ns.db.npcs) == nil, "reset cleared data")

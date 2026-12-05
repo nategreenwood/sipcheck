@@ -1,4 +1,4 @@
--- SipCheck indicator: when you target a living mob out of combat, says Drink, OK or Learning.
+-- SipCheck box: when you target a living mob out of combat, says Drink, OK or Learning.
 -- Its own box shows unless another addon (Nate's Toolkit) displays the advice through the SipCheck API.
 --
 -- WoW Forever hides your current mana from addons, so SipCheck never compares it. It works out what share of your
@@ -18,6 +18,8 @@ local COLORS = {
     CHECK = { 0.7, 0.75, 0.85 },
     COST = { 0.7, 0.75, 0.85 },
 }
+local PAD = 8                 -- space inside the box
+local BORDER = { 0.32, 0.32, 0.36, 1 }
 local MAX_SHARE = 0.98 -- a mob costing more than this share of your max mana: "OK" only when (nearly) full
 
 local frame, drinkText, okText, status, detail, extra
@@ -73,11 +75,24 @@ end
 -- Own box
 ---------------------------------------------------------------------------
 
+local function Height(fs, fallback)
+    local h = fs:GetStringHeight()
+    return type(h) == "number" and h > 0 and h or fallback
+end
+
+local function HasText(fs)
+    local t = fs:GetText()
+    return type(t) == "string" and t ~= ""
+end
+
+-- Size the box to its lines: the word on top (Drink / OK / Learning), the cost, then the detail if there is one.
 local function Fit()
     local w = math.max(status:GetStringWidth(), drinkText:GetStringWidth(), detail:GetStringWidth(),
         extra:GetStringWidth())
-    frame:SetWidth(math.max(110, w + 20))
-    frame:SetHeight(extra:GetText() and extra:GetText() ~= "" and 58 or 44)
+    frame:SetWidth(math.max(120, w + PAD * 2 + 4))
+    local h = PAD + Height(drinkText, 16) + 3 + Height(detail, 10)
+    if HasText(extra) then h = h + 2 + Height(extra, 10) end
+    frame:SetHeight(h + PAD)
 end
 
 local function Show(a)
@@ -94,7 +109,7 @@ local function Show(a)
     end
     detail:SetText(a.text or "")
     extra:SetText(a.detail or "")
-    frame:SetBackdropBorderColor(c[1], c[2], c[3], 0.9)
+    extra:SetShown(HasText(extra))
     Fit()
     frame:Show()
 end
@@ -116,6 +131,12 @@ function ns.SetLocked(locked)
     ns.db.settings.locked = locked and true or false
     if frame then frame:EnableMouse(not ns.db.settings.locked) end
     ns.UpdateAdvice()
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
+
+function ns.ResetPosition()
+    ns.db.settings.point = nil
+    ns.PlaceFrame()
 end
 
 local function KillsText(n, src)
@@ -141,7 +162,7 @@ local function BuildAdvice()
     }
     local estText = est and ("~" .. Round(est) .. " mana (" .. KillsText(n, src) .. ")") or nil
     if not est then
-        a.kind, a.title, a.text, a.detail = "LEARNING", "Learning", "no kills yet", "kill one to start"
+        a.kind, a.title, a.text, a.detail = "LEARNING", "Learning", "no kills yet", ""
     elseif learning then
         a.kind, a.title, a.text, a.detail = "LEARNING", "Learning", estText, "advice after " .. s.minKills .. " kills"
     else
@@ -156,7 +177,7 @@ local function BuildAdvice()
                 a.kind, a.title, a.text, a.detail = "OK", "OK", estText, haveText
             elseif need > max and cur >= max * MAX_SHARE then
                 -- even full mana is short of the margin: drinking won't help
-                a.kind, a.title, a.text, a.detail = "TIGHT", "OK (full)", estText, "costs more than your margin allows"
+                a.kind, a.title, a.text, a.detail = "TIGHT", "OK (full)", estText, "costs about a full bar"
             else
                 a.kind, a.title, a.text, a.detail = "DRINK", "Drink", estText, haveText
             end
@@ -165,7 +186,7 @@ local function BuildAdvice()
             a.tight = need > max * MAX_SHARE
             a.threshold = math.max(0.001, math.min(need / max, MAX_SHARE))
             a.kind, a.title, a.text = "CHECK", "", estText
-            a.detail = a.tight and "more than your full mana: top up and go" or ("need " .. a.want .. " of " .. max)
+            a.detail = a.tight and "costs about a full bar: drink to full" or ("need " .. a.want .. " of " .. max)
         else
             a.kind, a.title, a.text = "COST", "Needs", estText
             a.detail = "need " .. a.want .. (max and (" of " .. max) or " mana")
@@ -181,6 +202,7 @@ end
 ---------------------------------------------------------------------------
 
 local displays = {} -- owner name -> function(advice)
+local infos = {}    -- owner name -> the optional info table given to RegisterDisplay
 local current       -- the advice last handed out
 
 SipCheck = type(SipCheck) == "table" and SipCheck or {}
@@ -198,15 +220,21 @@ SipCheck.COLORS = { DRINK = COLORS.DRINK, OK = COLORS.OK } -- for your Drink / O
 --   tight (CHECK: needs more than a full bar), mana (readable clients only), name, npc.
 -- Return true when you displayed it: SipCheck then hides its own box. Return false (say, the target has no
 -- nameplate on screen) and SipCheck shows its box instead.
-function SipCheck.RegisterDisplay(owner, fn)
+-- info (optional) lets SipCheck's options panel say where the advice goes and link to your settings:
+--   where    "under your target's nameplate"       (where you show it)
+--   shows    function() return true end           (false while your user has turned your display off)
+--   options  function() open your settings end    (SipCheck's panel shows a button for it)
+function SipCheck.RegisterDisplay(owner, fn, info)
     if type(owner) ~= "string" or type(fn) ~= "function" then return false end
     displays[owner] = fn
+    infos[owner] = type(info) == "table" and info or nil
     if ns.UpdateAdvice then ns.UpdateAdvice(false, true) end
     return true
 end
 
 function SipCheck.UnregisterDisplay(owner)
     displays[owner] = nil
+    infos[owner] = nil
     if ns.UpdateAdvice then ns.UpdateAdvice(false, true) end
 end
 
@@ -217,6 +245,11 @@ end
 
 function SipCheck.GetAdvice() return current end
 
+-- Opens SipCheck's options panel (other addons can link to it).
+function SipCheck.OpenOptions()
+    if ns.OpenOptions then ns.OpenOptions() end
+end
+
 -- For "CHECK" advice: sets drinkRegion's alpha (shown below the threshold) and okRegion's (shown at or above it)
 -- from the game's comparison with your hidden mana. Returns false when it can't; then show advice.text alone.
 function SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)
@@ -224,10 +257,29 @@ function SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)
     return ok and done == true
 end
 
+-- The registered displays, sorted by owner: { owner, where, on (false when its user turned it off), options }.
+function ns.Displays()
+    local list = {}
+    for owner in pairs(displays) do
+        local info = infos[owner] or {}
+        local on = true
+        if type(info.shows) == "function" then
+            local ok, v = pcall(info.shows)
+            on = not ok or v ~= false
+        end
+        list[#list + 1] = {
+            owner = owner, on = on,
+            where = type(info.where) == "string" and info.where or nil,
+            options = type(info.options) == "function" and info.options or nil,
+        }
+    end
+    table.sort(list, function(x, y) return x.owner < y.owner end)
+    return list
+end
+
 function ns.DisplayOwners()
     local list = {}
-    for owner in pairs(displays) do list[#list + 1] = owner end
-    table.sort(list)
+    for _, d in ipairs(ns.Displays()) do list[#list + 1] = d.owner end
     return list
 end
 
@@ -264,18 +316,19 @@ end
 
 function ns.InitUI()
     frame = CreateFrame("Frame", "SipCheckIndicator", UIParent, "BackdropTemplate")
-    frame:SetSize(130, 44)
+    frame:SetSize(120, 44)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:RegisterForDrag("LeftButton")
+    -- a flat dark box with a thin neutral edge: the words carry the colour
     frame:SetBackdrop({
-        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
     })
-    frame:SetBackdropColor(0, 0, 0, 0.75)
+    frame:SetBackdropColor(0.04, 0.04, 0.06, 0.82)
+    frame:SetBackdropBorderColor(BORDER[1], BORDER[2], BORDER[3], BORDER[4])
     frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
@@ -284,21 +337,26 @@ function ns.InitUI()
         ns.PlaceFrame()
     end)
 
+    -- every line is centred; the word line on top, then the cost, then the detail in grey
     status = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    status:SetPoint("TOP", 0, -7)
+    status:SetPoint("TOP", 0, -PAD)
     -- "Drink" and "OK" share the status line; the game's comparison decides which one is visible
     drinkText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    drinkText:SetPoint("TOP", 0, -7)
+    drinkText:SetPoint("TOP", 0, -PAD)
     drinkText:SetText("Drink")
     drinkText:SetTextColor(COLORS.DRINK[1], COLORS.DRINK[2], COLORS.DRINK[3])
     okText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    okText:SetPoint("TOP", 0, -7)
+    okText:SetPoint("TOP", 0, -PAD)
     okText:SetText("OK")
     okText:SetTextColor(COLORS.OK[1], COLORS.OK[2], COLORS.OK[3])
     detail = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     detail:SetPoint("TOP", drinkText, "BOTTOM", 0, -3) -- drinkText always has text, so the line keeps its height
     extra = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     extra:SetPoint("TOP", detail, "BOTTOM", 0, -2)
+    for _, fs in ipairs({ status, drinkText, okText, detail, extra }) do
+        fs:SetJustifyH("CENTER")
+        fs:SetWordWrap(false)
+    end
     frame.status, frame.detail, frame.extra, frame.drink, frame.ok = status, detail, extra, drinkText, okText
 
     frame:EnableMouse(not ns.db.settings.locked)

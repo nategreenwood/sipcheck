@@ -88,8 +88,8 @@ Target a living enemy out of combat and SipCheck shows one of:
 Each comes with the estimate, for example *~420 mana (8 kills)*, and *need 504 of 1100*.
 
 With **[Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed, the advice sits on one line
-under your target's nameplate. Without it (or when the target has no nameplate on screen) it shows in SipCheck's own
-small box beside the target frame, which you can move anywhere.
+under your target's nameplate (you can turn that off on its Nameplates tab). Without it (or when the target has no
+nameplate on screen) it shows in SipCheck's own small box beside the target frame, which you can move anywhere.
 
 ## How it learns
 
@@ -114,22 +114,23 @@ or OK it hands the game a threshold, and the game compares it with your hidden m
 | Command | |
 |---|---|
 | `/sc` or `/sipcheck` | Options (also Esc → Options → AddOns → SipCheck) |
+| `/sc on` / `/sc off` | Turn SipCheck on or off |
 | `/sc status [name]` | Learned mobs with their average cost and kill count |
 | `/sc margin 25` | Safety margin in % (default 20) |
-| `/sc on` / `/sc off` | Turn SipCheck on or off |
-| `/sc unlock` / `/sc lock` | Move the box |
+| `/sc move` | Move the box (`/sc lock` when done) |
 | `/sc reset` | Forget what this character has learned |
 | `/sc debug` | Explain any fight that wasn't learned |
 
 ## Options
 
-Safety margin, how many kills before it advises, a chat line for each learned kill, whether to learn from multi-mob
-fights, and lock or reset the box's position.
+All of SipCheck's settings are in one panel: on or off, the safety margin, how many kills before it advises, a chat
+line for each learned kill, whether to learn from multi-mob fights, and moving or resetting the box. It also says
+where the advice is showing, with a button to Nate's Toolkit's options when that's installed.
 
 ## For addon authors
 
 SipCheck shares its advice: `SipCheck.RegisterDisplay(owner, fn)`, `SipCheck.Refresh()`, `SipCheck.GetAdvice()` and
-`SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)`.
+`SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)` and `SipCheck.OpenOptions()`.
 See the [README](https://github.com/nategreenwood/sipcheck#for-addon-authors).
 
 ## Feedback

@@ -8,7 +8,7 @@ drink first.
  ┌──────────────────────┐
  │        Drink         │   red: not enough mana for this mob plus your margin
  │ ~420 mana (8 kills)  │   green "OK": go ahead
- │  need 504 of 1100    │   yellow "Learning": too few kills to judge yet
+ │   need 504 of 1100   │   yellow "Learning": too few kills to judge yet
  └──────────────────────┘
 ```
 
@@ -44,11 +44,18 @@ drink first.
 
 ## Where the advice shows
 
-- **With [Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed: one line under your target's
-  nameplate, e.g. **Drink** ~420 mana (8 kills) (Nate's Toolkit 2.3.1 or later). Enemy nameplates must be on (V). If the target has no nameplate
-  on screen, or you untick "SipCheck mana advice under your target" on Nate's Toolkit's Nameplates tab, SipCheck's
-  own box shows instead.
-- **Without it:** SipCheck's own box, beside the target frame until you move it (`/sc unlock`).
+- **With [Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed: one centred line under your
+  target's nameplate, e.g. **Drink** ~420 mana (8 kills) (Nate's Toolkit 2.3.1 or later). Enemy nameplates must
+  be on (V). If the target has no nameplate on screen, or you untick "Show SipCheck's advice under your target" on
+  Nate's Toolkit's Nameplates tab, SipCheck's own box shows instead.
+- **Without it:** SipCheck's own box, beside the target frame until you move it (`/sc move`, or **Move box** in
+  the options).
+
+Each setting lives in one place. SipCheck's options hold everything about SipCheck: on or off, the safety margin,
+how many kills before it advises, what it learns from, and its box. The only SipCheck setting in Nate's Toolkit is
+whether its nameplate line is used, because that line is Nate's Toolkit's. Each panel has a button to the other:
+**Nate's Toolkit options** in SipCheck's, **SipCheck options** in Nate's Toolkit's Nameplates tab. SipCheck's panel
+also says where the advice is going right now.
 
 ### For addon authors
 
@@ -61,9 +68,14 @@ drink first.
 --   game's comparison with your hidden mana. Never read those alphas back; they are secret.
 -- kind "DRINK" / "OK" / "TIGHT" (clients where mana is readable), "LEARNING", "COST": title says it.
 -- Return true if you showed it (SipCheck hides its box), false to let SipCheck's box show it.
-SipCheck.RegisterDisplay("MyAddon", fn)
-SipCheck.Refresh()    -- ask for the advice again (say, your frame for the target just appeared)
-SipCheck.GetAdvice()  -- the last advice handed out
+SipCheck.RegisterDisplay("MyAddon", fn, {   -- the third argument is optional (new after 2.0.0)
+    where = "under your target's nameplate", -- SipCheck's options panel says where the advice goes
+    shows = function() return myDb.showSipCheck end, -- false while your user has your display turned off
+    options = function() OpenMyOptions() end,        -- SipCheck's panel shows a "MyAddon options" button
+})
+SipCheck.Refresh()     -- ask for the advice again (say, your frame for the target just appeared)
+SipCheck.GetAdvice()   -- the last advice handed out
+SipCheck.OpenOptions() -- open SipCheck's options panel (to link to it from yours)
 ```
 
 `SipCheck.API` is 2 (1.x was 1: its advice always carried the verdict in `title`).
@@ -75,13 +87,24 @@ Register at `PLAYER_LOGIN` (or when SipCheck's `ADDON_LOADED` fires), since eith
 | Command | |
 |---|---|
 | `/sc` or `/sipcheck` | Options panel (also under Esc → Options → AddOns → SipCheck) |
-| `/sc status [name]` | Learned mobs with average cost and kill count, plus the fallback averages |
-| `/sc on` / `/sc off` | Turn SipCheck on or off |
+| `/sc on` / `/sc off` | Turn SipCheck on or off (the **Enabled** box in the options) |
+| `/sc status [name]` | Learned mobs with average cost and kill count, the similar-mob averages, and what this client lets SipCheck read (current mana, max mana) and how Drink / OK is decided |
 | `/sc margin 25` | Safety margin in % (default 20) |
-| `/sc unlock` / `/sc lock` | Drag the indicator somewhere else |
+| `/sc move` | Drag the box somewhere else; `/sc move` again or `/sc lock` when done |
 | `/sc reset` | Forget everything learned on this character (asks first) |
-| `/sc probe` | What this client lets SipCheck read (current mana, max mana) and how Drink / OK is decided |
 | `/sc debug` | Chat line explaining each fight that wasn't learned |
+
+`/sc unlock` and `/sc probe` (the client line of `/sc status` on its own) still work.
+
+## Options
+
+Esc → Options → AddOns → SipCheck, or `/sc`:
+
+- **Advice:** Enabled, Safety margin, Kills before advice.
+- **Where it shows:** where the advice is going now, **Move box** / **Done moving**, **Reset position**, and a
+  button to Nate's Toolkit's options when it is installed.
+- **Learning:** a chat line for each learned kill; whether to learn from fights with several kills.
+- **Learned data:** list it in chat, or forget everything (asks first).
 
 ## Install
 
@@ -106,7 +129,7 @@ node tests/run.js tests/harness.lua tests/ntk_scenarios.lua SipCheck ../natestoo
 
 The first is a Lua 5.1 syntax check. The second runs fights against a mocked WoW API (current mana always hidden
 as on Forever; names, GUIDs, threat and spell costs hidden in combat, and readable) and checks what gets learned
-and what the indicator says. The mock's secret values raise an error on any comparison or arithmetic.
+and what the box says. The mock's secret values raise an error on any comparison or arithmetic.
 The mock is only as right as its guesses about the real client, so it doesn't replace testing in game.
 
 ## Releasing
@@ -129,23 +152,31 @@ CurseForge setup, the release steps and the listing text are in [curseforge/list
 
 ## In-game test checklist
 
-1. Fully restart WoW, then check SipCheck is ticked in the AddOns list. `/sc` opens the options panel.
-2. `/sc probe` out of combat: "current mana hidden, max mana readable (N). Drink / OK: shown by the game".
-3. Target a mob you've never fought: the indicator appears beside the target frame saying **Learning** /
-   "no kills yet". Enter combat: it hides. Target a friendly NPC or a corpse: it hides.
-4. Kill a mob solo. After the kill: "<Mob>: N mana, K casts. Average ~N (1 kill)". Check N against the costs
+1. Fully restart WoW, then check SipCheck is ticked in the AddOns list. `/sc` opens the options panel: four
+   sections (Advice, Where it shows, Learning, Learned data), nothing overlapping or cut off, the version beside
+   the title.
+2. `/sc status` out of combat; its second line: "Out of combat: current mana hidden, max mana readable (N).
+   Drink / OK: shown by the game".
+3. Target a mob you've never fought: the box appears beside the target frame saying **Learning** /
+   "no kills yet". Enter combat: it hides. Target a friendly NPC or a corpse: it hides. The box is a flat dark
+   panel with a thin grey edge, its lines centred, sized to its text.
+4. Kill a mob solo. After the kill: "<Mob>: N mana (K casts). Now ~N over 1 kill." Check N against the costs
    of the spells you cast (spell tooltips).
-5. Kill two more of the same mob: the indicator now says **OK** or **Drink** with "~N mana (3 kills)".
+5. Kill two more of the same mob: the box now says **OK** or **Drink** with "~N mana (3 kills)".
 6. Spend mana until it says **Drink**, then drink: it turns **OK** while you're still drinking, once your bar
    passes the "need N of M" mark. Only one of the two words is ever visible.
 7. Target a different mob of the same type and level: it shows an estimate from "similar mobs".
 8. `/sc debug`, then pull a mob and run away until combat drops: "fight not learned: ... still alive".
-9. Pull two mobs and kill both: two chat lines with "(split 2 ways)". In the options untick "Learn from
+9. Pull two mobs and kill both: two chat lines with ", split 2 ways". In the options untick "Learn from
    fights with several kills" and repeat: "fight not learned: 2 mobs killed".
-10. With Nate's Toolkit installed (the build with SipCheck support) and nameplates on (V): the advice shows under your target's
-    plate and SipCheck's box is hidden. Untick "SipCheck mana advice under your target" on NTK's Nameplates tab:
-    the box comes back. Target a mob whose plate is off screen: the box shows.
-11. `/sc unlock`, drag the indicator, `/sc lock`, `/reload`: it stays where you put it.
+10. With Nate's Toolkit installed and nameplates on (V): the advice shows under your target's plate, the whole
+    line (Drink / OK and the cost) centred under the plate, and SipCheck's box is hidden. SipCheck's options say
+    "Under your target's nameplate (Nate's Toolkit)", and **Nate's Toolkit options** opens its Nameplates tab.
+    There, untick "Show SipCheck's advice under your target": the box comes back, and SipCheck's options now say
+    its own box. **SipCheck options** on that tab opens SipCheck's panel. Target a mob whose plate is off
+    screen: the box shows.
+11. **Move box** in the options (or `/sc move`), drag the box, **Done moving** (or `/sc lock`), `/reload`: it
+    stays where you put it. **Reset position** puts it back beside the target frame.
 12. `/sc margin 50` and `/sc status`: the margin shows 50% and your learned mobs are listed.
 13. `/sc reset`, accept: `/sc status` says no mobs learned.
 

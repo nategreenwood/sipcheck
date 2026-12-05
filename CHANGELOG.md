@@ -6,6 +6,29 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+### Added
+- Options panel: a **Where it shows** section that says where the advice is going right now (SipCheck's box, or
+  under your target's nameplate with Nate's Toolkit), with a button to Nate's Toolkit's options when it's installed.
+- `/sc move` moves the box; run it again (or `/sc lock`) when done. In the options, **Move box** / **Done moving**.
+- For addon authors: `SipCheck.RegisterDisplay(owner, fn, info)` takes an optional `info` table (`where`, `shows`,
+  `options`) so SipCheck's panel can say where the advice goes and link to your settings, and
+  `SipCheck.OpenOptions()` opens SipCheck's panel. `SipCheck.API` is still 2; 2.0 calls work unchanged.
+
+### Changed
+- The options panel is laid out in sections (Advice, Where it shows, Learning, Learned data) with even spacing,
+  shorter hints and the version beside the title.
+- The box is a flat dark panel with a thin grey edge; the words carry the colour, so the edge no longer changes
+  with the advice. Its lines are centred and it sizes itself to its text.
+- Plainer wording: "box" everywhere instead of "indicator"; "costs about a full bar: drink to full" for mobs that
+  need more than a full bar; no "kill one to start" line under "no kills yet"; the learned-kill chat line reads
+  "Kobold Miner: 300 mana (2 casts). Now ~310 over 3 kills."
+- `/sc status` includes what your client lets SipCheck read (what `/sc probe` printed), and calls the fallback
+  averages "similar mobs". `/sc probe` and `/sc unlock` still work but are no longer in the help.
+
+### Removed
+- The "Lock indicator position" checkbox: **Move box** / **Done moving** does the same. Saved positions and the
+  saved lock setting are kept.
+
 ## [2.0.0] - 2026-12-05
 
 ### Changed

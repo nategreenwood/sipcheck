@@ -27,7 +27,7 @@ ns.DEFAULTS = {
     minKills = 3,       -- kills of a mob (or of similar mobs) before giving a Drink / OK verdict
     multi = "split",    -- fights with several kills: "split" the mana evenly, or "skip" them
     report = true,      -- print one chat line per learned kill
-    locked = true,      -- indicator position locked (click-through)
+    locked = true,      -- box position locked (click-through); /sc move unlocks it
 }
 local SMOOTH = 0.25     -- weight of the newest kill once a mob has 4+ kills (exponential moving average)
 local MAX_SPLIT = 4     -- fights with more kills than this are not recorded
@@ -471,9 +471,9 @@ local function Resolve(f, spent, missing)
     for _, m in ipairs(dead) do
         local rec = Learn(m, share)
         if ns.db.settings.report then
-            local split = #dead > 1 and (" (split " .. #dead .. " ways)") or ""
-            ns.Say(string.format("%s: %d mana%s, %d cast%s. Average ~%d (%d kill%s).", m.name or "unknown mob",
-                math.floor(share + 0.5), split, casts, casts == 1 and "" or "s", math.floor(rec.avg + 0.5), rec.n,
+            local split = #dead > 1 and (", split " .. #dead .. " ways") or ""
+            ns.Say(string.format("%s: %d mana (%d cast%s%s). Now ~%d over %d kill%s.", m.name or "unknown mob",
+                math.floor(share + 0.5), casts, casts == 1 and "" or "s", split, math.floor(rec.avg + 0.5), rec.n,
                 rec.n == 1 and "" or "s"))
         end
     end
@@ -569,8 +569,8 @@ ev:SetScript("OnEvent", function(_, event, ...)
             if not ns.hasMana then
                 ns.Debug("this character has no mana: nothing to learn.")
             elseif not ns.ManaNow() and not (ns.GateSupported and ns.GateSupported()) then
-                ns.Say("this client hides your mana and can't compare it for SipCheck, so it shows what each mob "
-                    .. "costs without saying Drink or OK.")
+                ns.Say("this client can't compare your hidden mana, so SipCheck shows what each mob costs "
+                    .. "without Drink or OK.")
             end
             if ns.UpdateAdvice then ns.UpdateAdvice() end
         end)
