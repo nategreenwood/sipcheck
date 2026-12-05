@@ -6,6 +6,8 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-05
+
 ### Fixed
 - Fights weren't learned when you cast a spell the game has no cost data for (a weapon proc, an item or an
   internal spell): SipCheck took it for a hidden cost and skipped the whole fight, so mobs stayed on Learning.
