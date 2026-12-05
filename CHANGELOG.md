@@ -6,6 +6,8 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-05
+
 ### Added
 - Options panel: a **Where it shows** section that says where the advice is going right now (SipCheck's box, or
   under your target's nameplate with Nate's Toolkit), with a button to Nate's Toolkit's options when it's installed.
