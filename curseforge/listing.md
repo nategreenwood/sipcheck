@@ -131,8 +131,9 @@ where the advice is showing, with a button to Nate's Toolkit's options when that
 
 ## For addon authors
 
-SipCheck shares its advice: `SipCheck.RegisterDisplay(owner, fn)`, `SipCheck.Refresh()`, `SipCheck.GetAdvice()` and
-`SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)` and `SipCheck.OpenOptions()`.
+SipCheck shares its advice: `SipCheck.RegisterDisplay(owner, fn)`, `SipCheck.Refresh()`, `SipCheck.GetAdvice()`,
+`SipCheck.GetAdviceFor(unit)` (any unit, for tooltips), `SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)` and
+`SipCheck.OpenOptions()`.
 See the [README](https://github.com/nategreenwood/sipcheck#for-addon-authors).
 
 ## Feedback
