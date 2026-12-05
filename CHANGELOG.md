@@ -6,15 +6,17 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
-### Changed
-- Tests: Nate's Toolkit 2.5's choice of where the advice shows (under the plate, own box, hidden) and its
-  customisable text on the nameplate and tooltip.
+## [2.4.0] - 2026-12-05
 
 ### Added
 - For addon authors: `SipCheck.GetAdviceFor(unit)` works the advice out for any unit (the mouseover, a nameplate,
   a party member's target) the same way as for your target, for tooltips. It returns nil in combat and for units
   that aren't living mobs you can attack, and hands nothing to the registered displays. `SipCheck.API` is still 2:
   check that the function exists before calling it.
+
+### Changed
+- Tests: Nate's Toolkit 2.5's choice of where the advice shows (under the plate, own box, hidden) and its
+  customisable text on the nameplate and tooltip.
 
 ## [2.3.0] - 2026-12-05
 
