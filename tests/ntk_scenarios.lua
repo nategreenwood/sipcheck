@@ -306,6 +306,39 @@ else
     TT.RestoreDefaults()
     cfg = ntk.db.tooltip
 
+    if TT.GivingWayTo then
+        print("== tooltips: giving way while another tooltip addon is loaded")
+        TT.other = "OtherTips"
+        check(TT.GivingWayTo() == "OtherTips" and cfg.skin and cfg.layout, "giving way leaves the saved parts alone")
+        data = GameMobTooltip("mouseover")
+        posts[Enum.TooltipDataType.Unit](tip, data)
+        t = Texts()
+        check(#t == 5 and t[1] == "Kobold Geomancer" and t[5] == "Mana: ~300 (3 kills) || Drink",
+            "the other addon keeps the game's lines, ours appended: " .. table.concat(t, " / "))
+        tip.scriptHooks.OnTooltipCleared(tip)
+        cfg.giveWay = false
+        check(TT.GivingWayTo() == nil, "\"give way\" off: ours even with it loaded")
+        cfg.giveWay = true
+        TT.other = false
+        data = GameMobTooltip("mouseover")
+        posts[Enum.TooltipDataType.Unit](tip, data)
+        t = Texts()
+        check(TT.GivingWayTo() == nil and t[3] == "Target: |cffff4040YOU|r" and t[5] == "Kobold Geomancer slain: 3/8",
+            "that addon off: our layout again: " .. table.concat(t, " / "))
+        tip.scriptHooks.OnTooltipCleared(tip)
+
+        print("== tooltips: a test build's saved alongside settings are turned back on")
+        ntk.db.tooltip = { enabled = true, firstRun = nil, skin = false, anchor = false, layout = false, bars = false, items = false }
+        TT.Init()
+        local m = ntk.db.tooltip
+        check(m.skin and m.anchor and m.layout and m.bars and m.items and m.v == 2, "parts back on")
+        m.skin = false
+        TT.Init()
+        check(m.skin == false, "a part you switch off later stays off")
+        TT.RestoreDefaults()
+        cfg = ntk.db.tooltip
+    end
+
     print("== tooltips: an older SipCheck without GetAdviceFor")
     local newer = SipCheck.GetAdviceFor
     SipCheck.GetAdviceFor = nil
