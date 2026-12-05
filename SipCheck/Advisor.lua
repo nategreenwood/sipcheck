@@ -142,6 +142,8 @@ end
 local function KillsText(n, src)
     local kills = n .. " kill" .. (n == 1 and "" or "s")
     if src == "similar" then return "similar mobs, " .. kills end
+    if src == "guess" then return "guess" end
+    if src == "mobguess" then return kills .. " + guess" end
     return kills
 end
 
@@ -154,11 +156,11 @@ local function BuildAdvice()
     if not d then return nil end
 
     local max = ns.MaxMana()
-    local est, n, src, learning = ns.Estimate(d)
+    local est, n, src, learning, extra = ns.Estimate(d)
     local a = {
         key = d.key, name = d.name, npc = d.npc,
         estimate = est and Round(est) or nil, kills = n or 0, similar = src == "similar",
-        learning = learning or not est, maxMana = max,
+        guess = src == "guess" or src == "mobguess", learning = learning or not est, maxMana = max,
     }
     local estText = est and ("~" .. Round(est) .. " mana (" .. KillsText(n, src) .. ")") or nil
     if not est then
@@ -166,7 +168,7 @@ local function BuildAdvice()
     elseif learning then
         a.kind, a.title, a.text, a.detail = "LEARNING", "Learning", estText, "advice after " .. s.minKills .. " kills"
     else
-        local need = est * (1 + s.margin / 100)
+        local need = est * (1 + (s.margin + (extra or 0)) / 100) -- a guess gets a wider margin
         a.want = Round(need)
         local cur = ns.ManaNow()
         if cur then
@@ -216,7 +218,8 @@ SipCheck.COLORS = { DRINK = COLORS.DRINK, OK = COLORS.OK } -- for your Drink / O
 --            "DRINK", "OK", "TIGHT"   decided by SipCheck (clients where mana is readable): title says which.
 --            "LEARNING"  not enough kills yet.   "COST"  only the cost is known (no way to compare on this client).
 --   title ("Drink", "Learning"; "" for CHECK), text ("~420 mana (8 kills)"), detail ("need 504 of 1100"),
---   r, g, b, estimate, kills, similar, learning, want, maxMana, threshold (CHECK: share of max mana, 0..1),
+--   r, g, b, estimate, kills, similar, guess (true when worked out from other mobs: first sight, or a mob's first
+--   kills blended with that), learning, want, maxMana, threshold (CHECK: share of max mana, 0..1),
 --   tight (CHECK: needs more than a full bar), mana (readable clients only), name, npc.
 -- Return true when you displayed it: SipCheck then hides its own box. Return false (say, the target has no
 -- nameplate on screen) and SipCheck shows its box instead.

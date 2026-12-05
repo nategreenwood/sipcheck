@@ -34,8 +34,20 @@ drink first.
   a mob you've never fought still gets an estimate from similar ones. The first kills are a plain mean; after
   that each new kill counts for 25% (an exponential moving average), so recent kills weigh more and the numbers
   follow you as you level and gear up.
+- **First sight.** For a mob with no kills of its own and no similar mobs yet, SipCheck guesses. Every kill is
+  turned into what a normal mob of your level would have cost: about 10% less for each level the mob was above
+  you, and divided by 1.6 for a rare or 2.5 for an elite. Those make one overall average, plus one per creature
+  type, which counts as much as the overall average after 3 kills of that type. A new mob's guess multiplies its
+  level and rank back in. Mob health is hidden from addons on WoW Forever, so level and rank are what there is to
+  go on. Guesses start once you have a few kills of anything (the same minimum as the advice), and they say
+  "(guess)". A guess gets 25 points of extra margin (45% with the default 20%), so it leans towards Drink.
+  After a mob's first kills its own cost is blended in ("1 kill + guess") and the extra margin shrinks. From the
+  minimum number of kills, the mob's own average takes over. Bosses and ?? mobs get no guess.
+- **Totems and wards** (a Razormane Seer's Healing Ward) that die in a fight aren't kills: all the mana goes to
+  the mob you came for. They're recognised by creature type, or by name when the type is hidden.
 - **Advice.** When you target a living mob you can attack, out of combat: OK if your mana ≥ expected cost ×
-  (1 + margin); Drink otherwise; Learning while the mob (and similar mobs) have fewer kills than the minimum.
+  (1 + margin, plus the extra margin on a guess); Drink otherwise; Learning while there is too little to go on
+  (no kills of the mob or similar mobs, and too few kills overall for a guess).
   SipCheck can't make that comparison itself, because your mana is hidden from it. It works out what share of
   your max mana the mob needs and gives the game a step curve at that share. The game evaluates the curve
   against your hidden mana (`UnitPowerPercent`), and the result only goes to the words' visibility: "Drink"
@@ -62,7 +74,9 @@ also says where the advice is going right now.
 ```lua
 -- fn(advice) runs whenever the advice may have changed, including every mana tick out of combat. advice is nil
 -- when nothing should show, otherwise { kind, title, text = "~420 mana (8 kills)", detail = "need 504 of 1100",
---   r, g, b, estimate, kills, similar, learning, want, maxMana, threshold, tight, name, npc }.
+--   r, g, b, estimate, kills, similar, guess, learning, want, maxMana, threshold, tight, name, npc }.
+-- guess is true when the estimate is worked out from other mobs (first sight, or a mob's first kills blended
+-- with that); the text then says "(guess)" or "(1 kill + guess)".
 -- kind "CHECK" (WoW Forever): the game decides. Put two words, "Drink" and "OK", in the same spot (colours in
 --   SipCheck.COLORS) and call SipCheck.ApplyVerdict(advice, drinkRegion, okRegion): it sets their alpha from the
 --   game's comparison with your hidden mana. Never read those alphas back; they are secret.
@@ -147,6 +161,8 @@ CurseForge setup, the release steps and the listing text are in [curseforge/list
   waived (a free cast from Clearcasting still counts at full price). Both make the estimate a little high, which
   errs on the side of drinking.
 - Mana spent without casting a spell (an item's on-use effect, say) isn't seen.
+- A first-sight guess knows only the mob's level, rank and creature type. Two mobs alike in those can differ a
+  lot (a caster that heals itself, a mob that runs away), which is why a guess gets the extra margin.
 - The Drink sound from 1.x is gone: deciding to play it would mean comparing your hidden mana in Lua.
 - Characters without mana (warriors, rogues) get nothing; druids are measured on their mana bar.
 
@@ -179,6 +195,9 @@ CurseForge setup, the release steps and the listing text are in [curseforge/list
     stays where you put it. **Reset position** puts it back beside the target frame.
 12. `/sc margin 50` and `/sc status`: the margin shows 50% and your learned mobs are listed.
 13. `/sc reset`, accept: `/sc status` says no mobs learned.
+14. After a few kills of anything, target a mob of a type or level you haven't killed yet: it shows **Drink** or
+    **OK** with "~N mana (guess)", and `/sc status` shows the first-sight baseline.
+15. Kill a Razormane Seer together with its Healing Ward: one chat line for the Seer, not "split 2 ways".
 
 ## License
 

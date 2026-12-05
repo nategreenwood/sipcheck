@@ -301,6 +301,13 @@ function ns.PrintStatus(filter)
     ns.Say(string.format("%s, margin %d%%, advice after %d kills, multi-mob fights %s.",
         s.enabled and "on" or "|cffff6060off|r", s.margin, s.minKills, s.multi == "skip" and "skipped" or "split"))
     print("  " .. ns.ClientLine())
+    local model = db.model
+    if model and model.avg and (model.n or 0) >= s.minKills then
+        print(string.format("  First-sight guess: ~%d mana for a normal mob of your level, from %d kills "
+            .. "(+%d%% margin on a guess).", math.floor(model.avg + 0.5), model.n, ns.GUESS_EXTRA))
+    else
+        print(string.format("  First-sight guesses start after %d kills of anything.", s.minKills))
+    end
     if #mobs == 0 then
         print(filter and "  No learned mobs match that name." or "  No mobs learned yet: kill something.")
     end

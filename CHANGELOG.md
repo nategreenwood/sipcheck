@@ -6,6 +6,20 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+### Added
+- **First-sight guesses.** A mob you've never fought, with no similar mobs learned yet, now gets Drink or OK
+  straight away. The guess comes from every kill so far, scaled by the mob's level compared with yours (about 10%
+  per level) and its rank (rare x1.6, elite x2.5), and adjusted for its creature type once you've killed a few of
+  that type. It reads "~339 mana (guess)" and gets 25 points of extra safety margin. After a mob's first kill,
+  its own cost is blended in ("1 kill + guess"), and from the minimum kills on its own average takes over.
+  Bosses and ?? mobs get no guess. `/sc status` shows the baseline. For addon authors, the advice has a `guess`
+  field.
+
+### Fixed
+- A totem or ward that died in the fight (a Razormane Seer's Healing Ward) counted as a second kill, so the mana
+  was split and the mob you fought looked half as costly. Totems and wards are left out now, and any learned
+  before are dropped when you log in.
+
 ## [2.2.0] - 2026-12-05
 
 ### Fixed

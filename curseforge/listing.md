@@ -96,8 +96,10 @@ nameplate on screen) it shows in SipCheck's own small box beside the target fram
 - **Mana per kill:** the mana cost of every spell you cast in the fight, including your opener and anything cast in
   the few seconds before the pull.
 - **Per mob:** an average for each kind of mob. Recent kills count more, so it keeps up as you level and gear up.
-- **Mobs you've never fought** get an estimate from similar ones: same creature type, rank (normal, elite, rare) and
-  level compared with yours.
+- **Mobs you've never fought** get an estimate from similar ones (same creature type, rank and level compared with
+  yours), or a **guess** from every kill so far, scaled by the new mob's level and rank. A guess says so and gets a
+  wider safety margin, so you get Drink or OK the first time you see a mob.
+- **Totems and wards** that die in the fight aren't counted as kills: the mana goes to the mob you came for.
 - **Several mobs in one fight:** the mana is split evenly between the mobs that died (or those fights can be skipped).
 - **Not counted:** fights you run from, mobs that evade or survive, fights you die in, and mobs someone else tagged.
 - Saved per character.

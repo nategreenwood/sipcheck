@@ -22,7 +22,11 @@ local function Cast(cost)
 end
 
 W.fire("ADDON_LOADED", "SipCheck")
+ns.db.npcs[9001] = { name = "Healing Ward IV", n = 4, avg = 222 } -- learned as a kill by an older version
+ns.db.npcs[9002] = { name = "Razormane Warden", n = 1, avg = 300 }
 W.fire("PLAYER_LOGIN")
+check(ns.db.npcs[9001] == nil and ns.db.npcs[9002] ~= nil, "a ward learned before is dropped at login, a Warden kept")
+ns.db.npcs[9002] = nil
 W.indicator = SipCheckIndicator
 W.fire("PLAYER_ENTERING_WORLD")
 W.advance(4)
@@ -340,6 +344,72 @@ check(ns.db.settings.locked, "/sc move again locks")
 SlashCmdList.SIPCHECK("help")
 ns.ResetData()
 check(next(ns.db.npcs) == nil, "reset cleared data")
+
+print("== a totem that dies in the fight isn't a kill (a Razormane Seer's Healing Ward)")
+SlashCmdList.SIPCHECK("margin 20")
+W.maxMana, W.mana = 1000, 1000
+local ward = Mob(3001, "Healing Ward IV", { ctype = "Totem", threat = true })
+Kill(2001, "Razormane Seer", 280, { adds = { { plate = 3, mob = ward, line = "slain" } } })
+check(ns.db.npcs[2001] and ns.db.npcs[2001].avg == 280, "all 280 mana goes to the Seer, got " ..
+    tostring(ns.db.npcs[2001] and ns.db.npcs[2001].avg))
+check(ns.db.npcs[3001] == nil, "the ward isn't learned as a kill")
+
+print("== first sight: no guess until a few kills of anything")
+local plainstrider = Mob(2101, "Plainstrider", { ctype = "Beast", level = 12 })
+check(ns.Guess(ns.Describe("target") or { class = "normal", rel = "+2" }) == nil, "no guess after 1 kill")
+Kill(2001, "Razormane Seer", 280)
+Kill(2001, "Razormane Seer", 280)
+
+print("== first sight: a new mob is guessed from every kill so far")
+W.units.target = plainstrider
+W.fire("PLAYER_TARGET_CHANGED")
+local adv = SipCheck.GetAdvice()
+check(adv and adv.guess and adv.kind == "CHECK", "a verdict on first sight: " .. tostring(adv and adv.kind))
+check(adv and adv.estimate == 339, "280 a normal mob of your level, x1.1 per level above: ~339, got " ..
+    tostring(adv and adv.estimate))
+check(adv and adv.text == "~339 mana (guess)", "text says it's a guess: " .. tostring(adv and adv.text))
+check(adv and math.abs(adv.threshold - 338.8 * 1.45 / 1000) < 0.001, "margin 20 + 25 on a guess: " ..
+    tostring(adv and adv.threshold))
+W.mana = 480; W.fire("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(W.indicator.drink.alpha) == 1 and W.Reveal(W.indicator.ok.alpha) == 0, "Drink at 480 of 1000")
+W.mana = 500; W.fire("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(W.indicator.ok.alpha) == 1, "OK at 500 of 1000")
+
+print("== first sight: rank scales the guess, bosses and ?? mobs get none")
+W.units.target = Mob(2201, "Kolkar Brute", { class = "elite" })
+W.fire("PLAYER_TARGET_CHANGED")
+adv = SipCheck.GetAdvice()
+check(adv and adv.estimate == 700, "elite of your level: 280 x 2.5 = 700, got " .. tostring(adv and adv.estimate))
+W.units.target = Mob(2301, "Big Boss", { class = "worldboss" })
+W.fire("PLAYER_TARGET_CHANGED")
+adv = SipCheck.GetAdvice()
+check(adv and adv.kind == "LEARNING" and not adv.guess, "no guess for a boss")
+W.units.target = Mob(2302, "Skull Mob", { level = -1 })
+W.fire("PLAYER_TARGET_CHANGED")
+adv = SipCheck.GetAdvice()
+check(adv and adv.kind == "LEARNING", "no guess for a ?? mob")
+
+print("== a mob's first kill is blended with the guess")
+Kill(2101, "Plainstrider", 300, { mob = { ctype = "Beast", level = 12 } })
+W.units.target = Mob(2101, "Plainstrider", { ctype = "Beast", level = 12 })
+W.fire("PLAYER_TARGET_CHANGED")
+local est, n, src, learning, extra = ns.Estimate(ns.Describe("target"))
+check(src == "mobguess" and n == 1 and not learning, "blended after 1 kill: " .. tostring(src))
+check(est > 300 and est < 330, "between its kill (300) and the guess: " .. tostring(est))
+check(math.abs(extra - 25 * 2 / 3) < 0.01, "extra margin shrinks with its kills: " .. tostring(extra))
+adv = SipCheck.GetAdvice()
+check(adv and adv.text:find("%(1 kill %+ guess%)"), "text: " .. tostring(adv and adv.text))
+
+print("== the guess is rebuilt from data learned before it existed")
+local before = ns.Guess(ns.Describe("target"))
+ns.db.model = nil
+local after = ns.Guess(ns.Describe("target"))
+check(after and math.abs(after - before) / before < 0.15, string.format("rebuilt from the groups: %.0f vs %.0f",
+    after or -1, before))
+SlashCmdList.SIPCHECK("status")
+local guessLine = false
+for _, line in ipairs(W.printed) do if line:find("First%-sight guess: ~%d+ mana") then guessLine = true end end
+check(guessLine, "/sc status shows the first-sight baseline")
 
 FAILS = fails
 print(fails == 0 and "ALL PASSED" or (fails .. " FAILED"))

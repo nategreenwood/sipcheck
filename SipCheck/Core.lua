@@ -33,6 +33,16 @@ local SMOOTH = 0.25     -- weight of the newest kill once a mob has 4+ kills (ex
 local MAX_SPLIT = 4     -- fights with more kills than this are not recorded
 local CAST_WINDOW = 6   -- casts this many seconds before combat starts count towards the fight (opener, totems)
 
+-- First-sight guesses. Every learned kill is turned into "what a normal mob of your level would have cost" by
+-- dividing out these factors; a new mob's guess multiplies them back in. Mob health is hidden on WoW Forever, so
+-- level and rank are what there is to go on.
+local LEVEL_STEP = 0.10 -- each level above yours costs about 10% more (more health, more misses and resists)
+local RANK_FACTOR = { normal = 1, rare = 1.6, elite = 2.5 } -- bosses and ?? mobs get no guess
+local TYPE_PRIOR = 3    -- kills of a creature type before its own average counts as much as the overall one
+local MODEL_SMOOTH = 0.1 -- the overall average moves slowly: it covers every mob
+ns.GUESS_EXTRA = 25     -- extra safety margin (percentage points) on a guess; shrinks as the mob gets kills
+local GUESS_PRIOR = 2   -- a mob's own kills before they count as much as the guess
+
 ---------------------------------------------------------------------------
 -- Secret-safe reads
 ---------------------------------------------------------------------------
@@ -152,6 +162,7 @@ function ns.ResetData()
     wipe(ns.db.npcs)
     wipe(ns.db.groups)
     wipe(ns.db.names)
+    ns.db.model = nil
     ns.Say("learned mana costs cleared for this character.")
     if ns.UpdateAdvice then ns.UpdateAdvice() end
 end
@@ -184,6 +195,8 @@ end
 
 -- What can be read about a unit if it is an NPC (any reaction). nil for players, pets and unknown units.
 -- Fields may be nil when the client hides them.
+local typeByName = {} -- creature type seen per mob name this session (a "You have slain" line has only the name)
+
 local function Identify(unit)
     if Read(UnitExists, unit) ~= true then return nil end
     if Read(UnitIsPlayer, unit) == true then return nil end
@@ -200,6 +213,7 @@ local function Identify(unit)
     if type(level) ~= "number" then level = nil end
     local ctype = Read(UnitCreatureType, unit)
     if type(ctype) ~= "string" or ctype == "" then ctype = nil end
+    if ctype and name then typeByName[name] = ctype end
     local class = Read(UnitClassification, unit)
     return {
         key = guid or ("name:" .. name),
@@ -227,12 +241,84 @@ local function GroupKeys(d)
 end
 ns.GroupKeys = GroupKeys
 
-local function AddSample(rec, cost)
+local function AddSample(rec, cost, smooth)
     rec.n = (rec.n or 0) + 1
-    local w = math.max(1 / rec.n, SMOOTH) -- plain mean for the first kills, then recent kills weigh more
+    local w = math.max(1 / rec.n, smooth or SMOOTH) -- plain mean for the first kills, then recent kills weigh more
     rec.avg = rec.avg and (rec.avg + (cost - rec.avg) * w) or cost
     rec.last = cost
     rec.t = time()
+end
+
+-- How much more than a normal mob of your level this one should cost; nil when there's no basis for a guess.
+local function Factor(class, rel)
+    local r = RANK_FACTOR[class or "normal"]
+    if not r or type(rel) ~= "string" or rel == "skull" then return nil end
+    local diff = tonumber((rel:gsub("^%+", "")))
+    if not diff then return nil end
+    return r * (1 + LEVEL_STEP) ^ diff
+end
+ns.Factor = Factor
+
+-- Totems and wards (a Razormane Seer's Healing Ward) die in the fight but aren't what you came to kill.
+local TOTEM = { Totem = true, ["Tótem"] = true, ["Тотем"] = true, ["图腾"] = true, ["圖騰"] = true, ["토템"] = true }
+-- The creature type is often hidden in combat, and a ward never targets you, so it is usually known only from the
+-- "You have slain Healing Ward IV!" line: the name is the fallback.
+local function IsTotem(m)
+    local ctype = m.ctype or (m.name and typeByName[m.name])
+    if ctype then return TOTEM[ctype] == true end
+    local name = m.name
+    return type(name) == "string" and (name:find("%f[%a]Totem%f[%A]") or name:find("%f[%a]Ward%f[%A]")) ~= nil
+end
+ns.IsTotem = IsTotem
+
+-- db.model = { n, avg = cost of a normal mob at your level, types = { [creature type] = { n, avg } } }.
+-- Built from the fallback groups the first time, so kills learned before it existed count too.
+local function Model()
+    local db = ns.db
+    if type(db.model) == "table" then return db.model end
+    local model = { n = 0, types = {} }
+    local sum = 0
+    for key, g in pairs(db.groups) do
+        local ctype, class, rel = strsplit("|", key)
+        local f = Factor(class, rel)
+        if f and g.n and g.avg then
+            if ctype == "*" then
+                model.n, sum = model.n + g.n, sum + g.n * g.avg / f
+            elseif ctype then
+                local t = model.types[ctype] or { n = 0, sum = 0 }
+                t.n, t.sum = t.n + g.n, t.sum + g.n * g.avg / f
+                model.types[ctype] = t
+            end
+        end
+    end
+    if model.n > 0 then model.avg = sum / model.n end
+    for _, t in pairs(model.types) do t.avg = t.sum / t.n; t.sum = nil end
+    db.model = model
+    return model
+end
+
+local function LearnModel(m, cost)
+    local f = Factor(m.class, m.rel)
+    if not f then return end
+    local model = Model()
+    AddSample(model, cost / f, MODEL_SMOOTH)
+    if m.ctype then
+        model.types[m.ctype] = model.types[m.ctype] or {}
+        AddSample(model.types[m.ctype], cost / f)
+    end
+end
+
+-- A first-sight guess for this mob from every kill so far: cost, kills behind it. nil when there's too little to go
+-- on or the mob is a boss, a ?? or of unknown level.
+function ns.Guess(d)
+    local model = Model()
+    if not model.avg or (model.n or 0) < ns.db.settings.minKills then return nil end
+    local f = Factor(d.class, d.rel)
+    if not f then return nil end
+    local base = model.avg
+    local t = d.ctype and model.types[d.ctype]
+    if t and t.n and t.avg then base = (t.n * t.avg + TYPE_PRIOR * base) / (t.n + TYPE_PRIOR) end
+    return base * f, model.n
 end
 
 local function Learn(m, cost)
@@ -253,19 +339,31 @@ local function Learn(m, cost)
         AddSample(g, cost)
         group = group or g
     end
+    LearnModel(m, cost)
     return rec or group
 end
 
--- Expected mana to kill this mob: cost, kills behind it, source ("mob" or "similar"), learning (true when
--- there are fewer kills than the minimum). nil when nothing is known.
+-- Expected mana to kill this mob: cost, kills behind it, source, learning (true when there are fewer kills than
+-- the minimum), extra margin (percentage points, for guesses). nil when nothing is known. Sources:
+--   "mob"      this mob's own kills          "similar"  same type, rank and level compared with yours
+--   "guess"    worked out from every kill (first sight)
+--   "mobguess" this mob's first kills blended with the guess
 function ns.Estimate(d)
     local db, need = ns.db, ns.db.settings.minKills
     local rec = d.npc and db.npcs[d.npc]
-    if rec and rec.n >= need then return rec.avg, rec.n, "mob", false end
+    if rec and rec.n >= need then return rec.avg, rec.n, "mob", false, 0 end
     local keys = GroupKeys(d)
     for _, k in ipairs(keys) do
         local g = db.groups[k]
-        if g and g.n >= need then return g.avg, g.n, "similar", false end
+        if g and g.n >= need then return g.avg, g.n, "similar", false, 0 end
+    end
+    local guess = ns.Guess(d)
+    if guess then
+        if rec then
+            local w = rec.n / (rec.n + GUESS_PRIOR)
+            return rec.avg * w + guess * (1 - w), rec.n, "mobguess", false, ns.GUESS_EXTRA * (1 - w)
+        end
+        return guess, 0, "guess", false, ns.GUESS_EXTRA
     end
     if rec then return rec.avg, rec.n, "mob", true end
     for _, k in ipairs(keys) do
@@ -437,7 +535,8 @@ local function ApplyDeaths(f)
         end
         local mine = math.min(count, f.slain[name] or 0)
         for i = 1, mine do
-            local d = { key = "slain:" .. name .. ":" .. i, name = name, npc = ns.db.names[name] }
+            local d = { key = "slain:" .. name .. ":" .. i, name = name, npc = ns.db.names[name],
+                ctype = typeByName[name] }
             if lastTarget and lastTarget.d.name == name then
                 Merge(d, lastTarget.d)
             end
@@ -481,17 +580,19 @@ local function Resolve(f, spent, missing)
     end
     Scan(f)
     ApplyDeaths(f)
-    local dead, alive = {}, 0
+    local dead, alive, totems = {}, 0, 0
     local useCandidates = not f.threatSeen -- threat unreadable: trust the mob you pulled
     for _, m in pairs(f.mobs) do
-        if m.dead then
+        if IsTotem(m) then
+            if m.dead then totems = totems + 1 end
+        elseif m.dead then
             dead[#dead + 1] = m
             if m.tapDenied then return Skip(f, (m.name or "a mob") .. " was tagged by someone else") end
         elseif m.confirmed or (m.candidate and useCandidates) then
             alive = alive + 1
         end
     end
-    if #dead == 0 then return Skip(f, "no kill seen") end
+    if #dead == 0 then return Skip(f, totems > 0 and "only a totem died" or "no kill seen") end
     if alive > 0 then return Skip(f, alive .. " mob(s) still alive (fled, evaded or ran)") end
     if #dead > 1 and ns.db.settings.multi == "skip" then
         return Skip(f, #dead .. " mobs killed (multi-mob fights off)")
@@ -594,6 +695,10 @@ ev:SetScript("OnEvent", function(_, event, ...)
     if not ns.db then return end
 
     if event == "PLAYER_LOGIN" then
+        -- before 2.3.0 a totem or ward that died in a fight was learned as a kill: drop those
+        for id, r in pairs(ns.db.npcs) do
+            if IsTotem({ ctype = r.ctype, name = r.name }) then ns.db.npcs[id] = nil end
+        end
         CheckManaUser()
         if ns.InitUI then ns.InitUI() end
     elseif event == "PLAYER_ENTERING_WORLD" then
