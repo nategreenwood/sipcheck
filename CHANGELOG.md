@@ -6,6 +6,12 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+### Added
+- For addon authors: `SipCheck.GetAdviceFor(unit)` works the advice out for any unit (the mouseover, a nameplate,
+  a party member's target) the same way as for your target, for tooltips. It returns nil in combat and for units
+  that aren't living mobs you can attack, and hands nothing to the registered displays. `SipCheck.API` is still 2:
+  check that the function exists before calling it.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added

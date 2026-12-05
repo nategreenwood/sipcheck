@@ -290,6 +290,33 @@ check(W.indicator.shown, "own box shows after unregistering")
 W.mana = 1000; W.fire("UNIT_POWER_UPDATE", "player")
 W.units.target = nil; W.fire("PLAYER_TARGET_CHANGED")
 
+print("== public API: advice for any unit (tooltips)")
+check(type(SipCheck.GetAdviceFor) == "function", "GetAdviceFor exists")
+W.units.mouseover = Mob(9001, "Kobold Geomancer")
+local before = calls
+local m = SipCheck.GetAdviceFor("mouseover")
+check(m and m.kind == "CHECK" and m.estimate == 300 and m.kills == 3 and m.text == "~300 mana (3 kills)",
+    "mouseover advice: " .. tostring(m and m.text))
+check(SipCheck.ApplyVerdict(m, word.drink, word.ok) and W.Reveal(word.ok.alpha) == 1, "its verdict works too")
+check(calls == before and SipCheck.GetAdvice() == nil, "no display calls, the target's advice untouched")
+W.units.mouseover = Mob(9555, "Unknown Thing", { ctype = "Elemental", class = "elite" })
+m = SipCheck.GetAdviceFor("mouseover")
+check(m and m.kind == "LEARNING" and m.text == "no kills yet", "a mob like none learned: " .. tostring(m and m.text))
+W.units.mouseover = Mob(9556, "Kobold Tunneler")
+m = SipCheck.GetAdviceFor("mouseover")
+check(m and m.similar and m.text:find("similar mobs"), "an unseen mob like learned ones: " .. tostring(m and m.text))
+W.units.mouseover = Mob(9001, "Kobold Geomancer", { friendly = true })
+check(SipCheck.GetAdviceFor("mouseover") == nil, "a mob you can't attack: nil")
+W.units.mouseover = Mob(9001, "Kobold Geomancer", { dead = true })
+check(SipCheck.GetAdviceFor("mouseover") == nil, "a dead mob: nil")
+W.units.mouseover = Mob(9001, "Kobold Geomancer")
+W.combat = true
+check(SipCheck.GetAdviceFor("mouseover") == nil, "in combat: nil")
+W.combat = false
+check(SipCheck.GetAdviceFor("nothing") == nil and SipCheck.GetAdviceFor(nil) == nil and SipCheck.GetAdviceFor(5) == nil,
+    "missing unit or bad argument: nil")
+W.units.mouseover = nil
+
 print("== options panel: sections, where the advice goes, move the box")
 local panel = ns.optionsPanel
 check(pcall(panel.scripts.OnShow, panel), "panel builds")

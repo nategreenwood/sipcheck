@@ -147,12 +147,12 @@ local function KillsText(n, src)
     return kills
 end
 
--- The advice for your current target, or nil when there is nothing to say (no living hostile target, in combat,
--- turned off, no mana). Other addons get this same table through the SipCheck API below.
-local function BuildAdvice()
+-- The advice for a unit (your current target unless given), or nil when there is nothing to say (no living hostile
+-- mob, in combat, turned off, no mana). Other addons get this same table through the SipCheck API below.
+local function BuildAdvice(unit)
     local s = ns.db.settings
     if not s.enabled or not ns.hasMana or ns.InCombat() then return nil end
-    local d = ns.Describe("target")
+    local d = ns.Describe(unit or "target")
     if not d then return nil end
 
     local max = ns.MaxMana()
@@ -247,6 +247,18 @@ function SipCheck.Refresh()
 end
 
 function SipCheck.GetAdvice() return current end
+
+-- The same advice for any unit token ("mouseover", "nameplate3", "party1target", ...), worked out on the spot, for
+-- tooltips and other displays that aren't about your target. nil when there is nothing to say: not a living mob you
+-- can attack, in combat, SipCheck turned off, or you have no mana. Nothing is handed to the displays.
+-- New after 2.2.0: check that it exists (type(SipCheck.GetAdviceFor) == "function") before calling it.
+function SipCheck.GetAdviceFor(unit)
+    if type(unit) ~= "string" or unit == "" or not ns.db then return nil end
+    local ok, a = pcall(BuildAdvice, unit)
+    if ok then return a end
+    ns.Debug("advice for " .. unit .. " failed: " .. tostring(a))
+    return nil
+end
 
 -- Opens SipCheck's options panel (other addons can link to it).
 function SipCheck.OpenOptions()

@@ -89,6 +89,9 @@ SipCheck.RegisterDisplay("MyAddon", fn, {   -- the third argument is optional (n
 })
 SipCheck.Refresh()     -- ask for the advice again (say, your frame for the target just appeared)
 SipCheck.GetAdvice()   -- the last advice handed out
+SipCheck.GetAdviceFor("mouseover") -- the same table for any unit, worked out on the spot (for tooltips); nil in
+                                   -- combat or when it isn't a living mob you can attack. New after 2.2.0: check
+                                   -- type(SipCheck.GetAdviceFor) == "function" first
 SipCheck.OpenOptions() -- open SipCheck's options panel (to link to it from yours)
 ```
 
