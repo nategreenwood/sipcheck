@@ -266,6 +266,10 @@ else
     check(TT.SipText({ estimate = 286.4, kills = 14, similar = true }) == "Mana: ~286 (similar mobs, 14 kills)", "similar mobs")
     check(TT.SipText({ estimate = 300, kills = 1 }) == "Mana: ~300 (1 kill)", "one kill")
     check(TT.SipText({ kind = "LEARNING" }) == "Mana: no kills yet", "nothing learned")
+    check(TT.SipText({ estimate = 339, kills = 0, guess = true, text = "~339 mana (guess)" }) == "Mana: ~339 (guess)",
+        "first-sight guess (SipCheck 2.3)")
+    check(TT.SipText({ estimate = 310, kills = 1, guess = true, text = "~310 mana (1 kill + guess)" }) == "Mana: ~310 (1 kill + guess)",
+        "one kill blended with a guess")
 
     print("== tooltips: the real tooltip, rewritten in place")
     local data = GameMobTooltip("mouseover", "Rare spawn! (another addon)")
