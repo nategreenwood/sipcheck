@@ -28,6 +28,11 @@ ns.DEFAULTS = {
     multi = "split",    -- fights with several kills: "split" the mana evenly, or "skip" them
     report = true,      -- print one chat line per learned kill
     locked = true,      -- box position locked (click-through); /sc move unlocks it
+    -- how the advice reads, here and in other addons that show it (Nate's Toolkit): Drink / OK as an "icon",
+    -- a "word" or "none"; details: the cost after it, in your own words (format, see ns.Format)
+    look = "icon",
+    details = false,
+    format = "~{cost} mana ({source})",
 }
 local SMOOTH = 0.25     -- weight of the newest kill once a mob has 4+ kills (exponential moving average)
 local MAX_SPLIT = 4     -- fights with more kills than this are not recorded

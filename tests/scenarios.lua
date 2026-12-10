@@ -25,6 +25,9 @@ W.fire("ADDON_LOADED", "SipCheck")
 ns.db.npcs[9001] = { name = "Healing Ward IV", n = 4, avg = 222 } -- learned as a kill by an older version
 ns.db.npcs[9002] = { name = "Razormane Warden", n = 1, avg = 300 }
 W.fire("PLAYER_LOGIN")
+check(ns.db.settings.look == "icon" and ns.db.settings.details == false, "new look: just the icon by default")
+-- most checks below read the box's words and text: they start from that look (the icon is tested at the end)
+ns.db.settings.look, ns.db.settings.details = "word", true
 check(ns.db.npcs[9001] == nil and ns.db.npcs[9002] ~= nil, "a ward learned before is dropped at login, a Warden kept")
 ns.db.npcs[9002] = nil
 W.indicator = SipCheckIndicator
@@ -261,7 +264,7 @@ SipCheck.RegisterDisplay("Test", function(adv)
     if adv and adv.kind == "CHECK" then SipCheck.ApplyVerdict(adv, word.drink, word.ok) end
     return accept and adv ~= nil
 end)
-check(SipCheck.API == 2 and SipCheck.COLORS.DRINK and SipCheck.COLORS.OK, "API 2 with word colours")
+check(SipCheck.API >= 2 and SipCheck.COLORS.DRINK and SipCheck.COLORS.OK, "API 2 with word colours")
 W.mana = 1000
 W.units.target = Mob(9001, "Kobold Geomancer")
 W.fire("PLAYER_TARGET_CHANGED")
@@ -440,6 +443,45 @@ SlashCmdList.SIPCHECK("status")
 local guessLine = false
 for _, line in ipairs(W.printed) do if line:find("First%-sight guess: ~%d+ mana") then guessLine = true end end
 check(guessLine, "/sc status shows the first-sight baseline")
+
+print("== Look: the icon, the details, and what other addons read")
+W.units.target = Mob(9001, "Kobold Geomancer")
+W.mana = 1000
+local S = ns.db.settings
+S.look, S.details = "icon", false
+SipCheck.Refresh()
+local box = W.indicator
+check(box.shown and box.drinkIcon.shown and box.okIcon.shown and not box.drink.shown, "icon look: both icons placed")
+check(W.Reveal(box.okIcon.alpha) == 1 and W.Reveal(box.drinkIcon.alpha) == 0, "full mana: the tick")
+check(not box.detail.shown and box.detail.text == "", "details off: no text")
+W.mana = 100; W.fire("UNIT_POWER_UPDATE", "player")
+check(W.Reveal(box.drinkIcon.alpha) == 1 and W.Reveal(box.okIcon.alpha) == 0, "100 of 1000: the water bottle")
+W.mana = 1000; W.fire("UNIT_POWER_UPDATE", "player")
+S.details, S.format = true, "{cost}/{max} ({percent})"
+SipCheck.Refresh()
+check(box.detail.text:match("^%d+/1000 %(%d+%%%)$") and box.extra.shown, "details on, own words: " .. box.detail.text)
+S.look, S.details = "none", false
+SipCheck.Refresh()
+check(not box.okIcon.shown and not box.ok.shown and box.detail.text:find("^%d+/1000"), "None: the details anyway")
+S.look, S.details, S.format = "icon", false, ns.DEFAULTS.format
+W.units.target = Mob(8888, "Unseen Thing", { level = -1 })
+W.fire("PLAYER_TARGET_CHANGED")
+check(SipCheck.GetAdvice().kind == "LEARNING" and box.icon.shown and box.icon.texture and
+    tostring(box.icon.texture):find("ReadyCheck%-Waiting"), "learning: the ? icon")
+local L = SipCheck.GetLook()
+check(SipCheck.API == 3 and L.look == "icon" and L.details == false and L.format == "~{cost} mana ({source})",
+    "API 3: GetLook")
+check(SipCheck.ICONS.DRINK and SipCheck.IconFor({ kind = "LEARNING" }) == SipCheck.ICONS.LEARNING
+    and SipCheck.IconFor({ kind = "TIGHT" }) == SipCheck.ICONS.OK and SipCheck.IconFor({ kind = "CHECK" }) == nil,
+    "IconFor")
+check(SipCheck.FormatAdvice({ estimate = 420, kills = 8, text = "~420 mana (8 kills)" }) == "~420 mana (8 kills)"
+    and SipCheck.FormatAdvice({ estimate = 420, kills = 8, text = "~420 mana (8 kills)" }, "{cost}!") == "420!",
+    "FormatAdvice, in the user's words or the given ones")
+S.lookSet = nil
+check(SipCheck.AdoptLook({ look = "none", format = "MP {cost}", details = true }) and S.look == "none"
+    and S.format == "MP {cost}" and S.lookSet, "an older addon's look is taken once")
+check(not SipCheck.AdoptLook({ look = "word" }) and S.look == "none", "and only once")
+S.look, S.details, S.format = "icon", false, ns.DEFAULTS.format
 
 FAILS = fails
 print(fails == 0 and "ALL PASSED" or (fails .. " FAILED"))

@@ -18,11 +18,86 @@ local COLORS = {
     CHECK = { 0.7, 0.75, 0.85 },
     COST = { 0.7, 0.75, 0.85 },
 }
+-- Drink / OK as icons: a water bottle for Drink, a green tick for OK, a yellow ? while still learning.
+local ICONS = {
+    DRINK = "Interface\\Icons\\INV_Drink_07",
+    OK = "Interface\\RaidFrame\\ReadyCheck-Ready",
+    LEARNING = "Interface\\RaidFrame\\ReadyCheck-Waiting",
+}
+ICONS.TIGHT = ICONS.OK
+ns.ICONS = ICONS
+local ICON_SIZE = 24          -- in the box
 local PAD = 8                 -- space inside the box
 local BORDER = { 0.32, 0.32, 0.36, 1 }
 local MAX_SHARE = 0.98 -- a mob costing more than this share of your max mana: "OK" only when (nearly) full
 
-local frame, drinkText, okText, status, detail, extra
+local frame, drinkText, okText, status, detail, extra, drinkIcon, okIcon, oneIcon
+
+---------------------------------------------------------------------------
+-- Look: how the advice reads (Look section of the options). Other addons read it through SipCheck.GetLook.
+---------------------------------------------------------------------------
+
+ns.DEFAULT_FORMAT = "~{cost} mana ({source})"
+
+-- Placeholders for the details text, with what each becomes.
+ns.TOKENS = {
+    { "{cost}", "expected mana, 420" },
+    { "{source}", "where it comes from: 8 kills, guess" },
+    { "{need}", "mana wanted with your margin, 504" },
+    { "{max}", "your max mana, 1100" },
+    { "{percent}", "that share of your max, 46%" },
+    { "{name}", "the mob's name" },
+}
+
+-- "icon", "word" or "none"; details on or off; the details text.
+function ns.Look()
+    local s = ns.db and ns.db.settings or ns.DEFAULTS
+    local look = s.look
+    if look ~= "icon" and look ~= "word" and look ~= "none" then look = "icon" end
+    local format = type(s.format) == "string" and s.format or ns.DEFAULT_FORMAT
+    return look, s.details == true, format
+end
+
+-- The details in your own words: the placeholders filled in from the advice. Without an estimate yet, the text
+-- before the first placeholder is kept and SipCheck's own words follow ("Mana: no kills yet"). Empty stays empty.
+function ns.Format(template, a)
+    if type(template) ~= "string" or type(a) ~= "table" then return "" end
+    if template:match("^%s*$") then return "" end
+    local est = type(a.estimate) == "number" and a.estimate or nil
+    if not est then
+        local prefix = (template:match("^(.-){") or template):gsub("[%s~]+$", "")
+        local words = type(a.text) == "string" and a.text ~= "" and a.text or "no kills yet"
+        return prefix ~= "" and (prefix .. " " .. words) or words
+    end
+    local source = type(a.text) == "string" and a.text:match("%((.+)%)%s*$")
+    if not source then
+        local n = tonumber(a.kills) or 0
+        source = n .. (n == 1 and " kill" or " kills")
+        if a.similar then source = "similar mobs, " .. source end
+    end
+    local want, max = tonumber(a.want), tonumber(a.maxMana)
+    local percent = ""
+    if type(a.threshold) == "number" and not a.tight then
+        percent = math.floor(a.threshold * 100 + 0.5) .. "%"
+    elseif want and max and max > 0 then
+        percent = math.floor(want / max * 100 + 0.5) .. "%"
+    end
+    local values = {
+        cost = tostring(math.floor(est + 0.5)), source = source,
+        need = want and tostring(want) or "", max = max and tostring(max) or "", percent = percent,
+        name = type(a.name) == "string" and a.name or "",
+    }
+    local out = template:gsub("{(%a+)}", function(k) return values[k] end)
+    out = out:gsub("%(%s*%)", ""):gsub("%s%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    return out
+end
+
+-- Puts an icon on a texture, trimming the border of a spell / item icon.
+function ns.SetIcon(tex, path, size)
+    tex:SetTexture(path)
+    if path:find("\\Icons\\", 1, true) then tex:SetTexCoord(0.08, 0.92, 0.08, 0.92) else tex:SetTexCoord(0, 1, 0, 1) end
+    if size then tex:SetSize(size, size) end
+end
 
 local function Round(v) return math.floor(v + 0.5) end
 
@@ -85,32 +160,67 @@ local function HasText(fs)
     return type(t) == "string" and t ~= ""
 end
 
--- Size the box to its lines: the word on top (Drink / OK / Learning), the cost, then the detail if there is one.
-local function Fit()
-    local w = math.max(status:GetStringWidth(), drinkText:GetStringWidth(), detail:GetStringWidth(),
-        extra:GetStringWidth())
-    frame:SetWidth(math.max(120, w + PAD * 2 + 4))
-    local h = PAD + Height(drinkText, 16) + 3 + Height(detail, 10)
-    if HasText(extra) then h = h + 2 + Height(extra, 10) end
+-- Size the box to what shows: the mark on top (icon or word), then the details and the grey extra line.
+-- markW / markH: the mark's size (0 when there is none).
+local function Fit(markW, markH)
+    local h, textW = PAD, 0
+    detail:ClearAllPoints()
+    detail:SetPoint("TOP", frame, "TOP", 0, -(PAD + (markH > 0 and markH + 3 or 0)))
+    if markH > 0 then h = h + markH end
+    if HasText(detail) then
+        h = h + (markH > 0 and 3 or 0) + Height(detail, 10)
+        textW = detail:GetStringWidth()
+        if HasText(extra) then
+            h = h + 2 + Height(extra, 10)
+            textW = math.max(textW, extra:GetStringWidth())
+        end
+    end
+    local w = math.max(markW, textW)
+    frame:SetWidth(math.max(textW > 0 and 120 or 0, w + PAD * 2 + (textW > 0 and 4 or 0)))
     frame:SetHeight(h + PAD)
 end
 
-local function Show(a)
+-- demo: the "drag to move" box, always in words.
+local function Show(a, demo)
     local c = COLORS[a.kind] or COLORS.CHECK
-    if a.kind == "CHECK" and ApplyVerdict(a, drinkText, okText) then
-        status:SetText("")
-        drinkText:Show()
-        okText:Show()
-    else
-        drinkText:Hide()
-        okText:Hide()
-        status:SetText(a.title or "")
-        status:SetTextColor(c[1], c[2], c[3])
+    local look, details, format = ns.Look()
+    if demo then look, details = "word", true end
+    for _, r in ipairs({ drinkText, okText, drinkIcon, okIcon, oneIcon }) do r:Hide() end
+    status:SetText("")
+    local markW, markH = 0, 0
+    if look == "icon" then
+        if a.kind == "CHECK" then
+            ns.SetIcon(drinkIcon, ICONS.DRINK, ICON_SIZE)
+            ns.SetIcon(okIcon, ICONS.OK, ICON_SIZE)
+            if ApplyVerdict(a, drinkIcon, okIcon) then
+                drinkIcon:Show(); okIcon:Show()
+                markW, markH = ICON_SIZE, ICON_SIZE
+            end
+        elseif ICONS[a.kind] then
+            ns.SetIcon(oneIcon, ICONS[a.kind], ICON_SIZE)
+            oneIcon:SetAlpha(1)
+            oneIcon:Show()
+            markW, markH = ICON_SIZE, ICON_SIZE
+        end
+    elseif look == "word" then
+        if a.kind == "CHECK" and ApplyVerdict(a, drinkText, okText) then
+            drinkText:Show(); okText:Show()
+            markW, markH = math.max(drinkText:GetStringWidth(), okText:GetStringWidth()), Height(drinkText, 16)
+        elseif (a.title or "") ~= "" then
+            status:SetText(a.title)
+            status:SetTextColor(c[1], c[2], c[3])
+            markW, markH = status:GetStringWidth(), Height(status, 16)
+        end
     end
-    detail:SetText(a.text or "")
-    extra:SetText(a.detail or "")
+    -- the details show when they're on, and always when there is no mark (there'd be nothing else to see)
+    local text = ""
+    if demo then text = a.text or ""
+    elseif details or markH == 0 then text = ns.Format(format, a) end
+    detail:SetText(text)
+    extra:SetText(text ~= "" and a.detail or "")
+    detail:SetShown(text ~= "")
     extra:SetShown(HasText(extra))
-    Fit()
+    Fit(markW, markH)
     frame:Show()
 end
 
@@ -208,8 +318,46 @@ local infos = {}    -- owner name -> the optional info table given to RegisterDi
 local current       -- the advice last handed out
 
 SipCheck = type(SipCheck) == "table" and SipCheck or {}
-SipCheck.API = 2
+SipCheck.API = 3
 SipCheck.COLORS = { DRINK = COLORS.DRINK, OK = COLORS.OK } -- for your Drink / OK words
+SipCheck.ICONS = { DRINK = ICONS.DRINK, OK = ICONS.OK, LEARNING = ICONS.LEARNING } -- and icons
+
+-- API 3: how the user wants the advice to read, set in SipCheck's options (Look). A copy:
+--   look     "icon"  Drink / OK as SipCheck.ICONS (CHECK: two icons in the same spot, SipCheck.ApplyVerdict on
+--                    them; LEARNING: the ? icon; DRINK / OK / TIGHT: SipCheck.IconFor(advice))
+--            "word"  as words (SipCheck.COLORS, or advice.title)      "none"  no mark: show the details
+--   details  true: the details text after the mark (SipCheck.FormatAdvice(advice))
+--   format   the details template ("~{cost} mana ({source})")
+function SipCheck.GetLook()
+    local look, details, format = ns.Look()
+    return { look = look, details = details, format = format }
+end
+
+-- The details text for an advice, in the user's words (or in template's, when given).
+function SipCheck.FormatAdvice(advice, template)
+    if type(template) ~= "string" then template = select(3, ns.Look()) end
+    local ok, out = pcall(ns.Format, template, advice)
+    return ok and out or ""
+end
+
+-- The icon for an advice SipCheck decided itself (DRINK, OK, TIGHT) or LEARNING; nil for CHECK and COST.
+function SipCheck.IconFor(advice)
+    return type(advice) == "table" and advice.kind ~= "CHECK" and ICONS[advice.kind] or nil
+end
+
+-- Takes look settings an addon kept before they moved here ({ look, details, format }), once: only while the
+-- user hasn't set the Look in SipCheck's options. Returns true when they were taken.
+function SipCheck.AdoptLook(t)
+    if type(t) ~= "table" or not ns.db or ns.db.settings.lookSet then return false end
+    local s = ns.db.settings
+    if t.look == "icon" or t.look == "word" or t.look == "none" then s.look = t.look end
+    if type(t.details) == "boolean" then s.details = t.details end
+    if type(t.format) == "string" then s.format = t.format end
+    s.lookSet = true
+    if ns.RefreshOptions then ns.RefreshOptions() end
+    if ns.UpdateAdvice then ns.UpdateAdvice(false, true) end
+    return true
+end
 
 -- fn(advice) is called every time the advice may have changed, including on each mana tick out of combat. advice
 -- is nil when nothing should show; otherwise a table with:
@@ -321,7 +469,7 @@ function ns.UpdateAdvice(newTarget, force)
     end
 
     if not s.locked then
-        Show({ kind = "LEARNING", title = "SipCheck", text = "drag to move", detail = "/sc lock when done" })
+        Show({ kind = "LEARNING", title = "SipCheck", text = "drag to move", detail = "/sc lock when done" }, true)
     elseif a and not elsewhere then
         Show(a)
     else
@@ -372,7 +520,18 @@ function ns.InitUI()
         fs:SetJustifyH("CENTER")
         fs:SetWordWrap(false)
     end
+    -- or as icons, in the same spot: the game picks between the Drink and OK icons the same way; oneIcon is a
+    -- fixed one (the ? while learning, or a verdict SipCheck decided itself)
+    drinkIcon = frame:CreateTexture(nil, "OVERLAY")
+    okIcon = frame:CreateTexture(nil, "OVERLAY")
+    oneIcon = frame:CreateTexture(nil, "OVERLAY")
+    for _, t in ipairs({ drinkIcon, okIcon, oneIcon }) do
+        t:SetPoint("TOP", 0, -PAD)
+        t:SetSize(ICON_SIZE, ICON_SIZE)
+        t:Hide()
+    end
     frame.status, frame.detail, frame.extra, frame.drink, frame.ok = status, detail, extra, drinkText, okText
+    frame.drinkIcon, frame.okIcon, frame.icon = drinkIcon, okIcon, oneIcon
 
     frame:EnableMouse(not ns.db.settings.locked)
     frame:Hide()

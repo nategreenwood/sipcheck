@@ -1,6 +1,7 @@
 -- SipCheck options panel (Esc > Options > AddOns > SipCheck) and slash commands (/sipcheck, /sc).
--- Every setting lives here. Where another addon shows the advice (Nate's Toolkit under the target's nameplate),
--- that addon owns its own switch; this panel says where the advice goes and links to that addon's options.
+-- Every setting lives here, including how the advice reads (Look), which other addons that show it follow too.
+-- Where another addon shows the advice (Nate's Toolkit under the target's nameplate), that addon owns where and how
+-- big; this panel says where the advice goes and links to that addon's options.
 
 local _, ns = ...
 
@@ -153,6 +154,73 @@ local function Buttons(list)
     return out
 end
 
+-- One row: the label, then a radio button per choice ({ { label, value }, ... }) for S()[key].
+local function Choice(label, key, choices, onChange)
+    local fs = Label("GameFontHighlight", label)
+    fs:SetWidth(110)
+    local x, buttons = LEFT + 116, {}
+    for _, c in ipairs(choices) do
+        local rb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+        rb:SetSize(22, 22)
+        rb:SetPoint("TOPLEFT", x, y + 4)
+        local text = type(rb.Text) == "table" and rb.Text or type(rb.text) == "table" and rb.text
+            or rb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        text:ClearAllPoints()
+        text:SetPoint("LEFT", rb, "RIGHT", 2, 0)
+        text:SetFontObject("GameFontHighlight")
+        text:SetText(c[1])
+        rb:SetScript("OnClick", function()
+            S()[key] = c[2]
+            if onChange then onChange() end
+            Refresh()
+        end)
+        rb.value = c[2]
+        buttons[#buttons + 1] = rb
+        x = x + 80
+    end
+    controls[#controls + 1] = { Refresh = function()
+        for _, rb in ipairs(buttons) do rb:SetChecked(S()[key] == rb.value) end
+    end }
+    Space(26)
+    return buttons
+end
+
+-- A text box for S()[key]: saved on Enter or when you click away, Escape puts the saved text back. Returns the box.
+local function Input(label, key, onChange, extraButton)
+    local fs = Label("GameFontHighlight", label)
+    fs:SetWidth(110)
+    local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+    box:SetSize(260, 20)
+    box:SetPoint("TOPLEFT", LEFT + 122, y + 3)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(120)
+    local function Save(self)
+        local v = self:GetText()
+        if type(v) ~= "string" then return end
+        if S()[key] ~= v then
+            S()[key] = v
+            if onChange then onChange() end
+        end
+    end
+    box:SetScript("OnEnterPressed", function(self) Save(self); self:ClearFocus() end)
+    box:SetScript("OnEditFocusLost", Save)
+    box:SetScript("OnEscapePressed", function(self) self:SetText(S()[key] or ""); self:ClearFocus() end)
+    function box:Refresh()
+        if not (self.HasFocus and self:HasFocus()) then self:SetText(S()[key] or "") end
+    end
+    controls[#controls + 1] = box
+    if extraButton then
+        local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+        btn:SetSize(extraButton[3] or 80, 22)
+        btn:SetPoint("LEFT", box, "RIGHT", 10, 0)
+        btn:SetText(extraButton[1])
+        btn:SetScript("OnClick", extraButton[2])
+        box.button = btn
+    end
+    Space(26)
+    return box
+end
+
 local function Version()
     local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
     if type(get) ~= "function" then return nil end
@@ -180,6 +248,29 @@ local function Build()
         "Mana wanted on top of the usual cost before it says OK.")
     Slider("Kills before advice", "minKills", 1, 10, 1, function(v) return tostring(v) end,
         "Until then it says Learning.")
+
+    -- how the advice reads: in SipCheck's box and in other addons that show it (Nate's Toolkit)
+    Heading("Look")
+    local function LookChanged()
+        S().lookSet = true
+        ns.UpdateAdvice(false, true)
+    end
+    panel.look = Choice("Drink / OK as", "look", { { "Icon", "icon" }, { "Word", "word" }, { "None", "none" } },
+        LookChanged)
+    Label("GameFontDisableSmall", "Icon: a water bottle when you should drink, a green tick when you're fine, a yellow "
+        .. "? while it's still learning. Also under Nate's Toolkit's nameplates and in its tooltips.")
+    Space(30)
+    panel.details = Check("Details: the cost after it", "details", "None always shows the details.", LookChanged)
+    panel.format = Input("Details text", "format", LookChanged, { "Defaults", function()
+        local s = S()
+        s.look, s.details, s.format = ns.DEFAULTS.look, ns.DEFAULTS.details, ns.DEFAULTS.format
+        LookChanged()
+        Refresh()
+    end, 90 })
+    local help = {}
+    for _, t in ipairs(ns.TOKENS) do help[#help + 1] = t[1] end
+    Label("GameFontDisableSmall", "Filled in: " .. table.concat(help, " ") .. ". For example {cost}/{max} ({percent}).")
+    Space(18)
 
     Heading("Where it shows")
     local where = Label("GameFontHighlightSmall", "")

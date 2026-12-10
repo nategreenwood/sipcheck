@@ -49,12 +49,18 @@ end
 local NP = ntk.Nameplates
 local function Copy(t) local c = {} for k, v in pairs(t) do c[k] = type(v) == "table" and Copy(v) or v end return c end
 ntk.db.nameplates = Copy(NP.DEFAULTS)
--- NTK 2.7 shows SipCheck's verdict as an icon alone by default; most checks below are about the word and the text
--- after it, so they start from that look (and test the icon on its own further down)
-local function WordLook(c) if ntk.SipLook then c.look, c.details = "word", true end end
-local function NoMark(c) if ntk.SipLook then c.look = "none" else c.words = false end end
-local function Marks(c) if ntk.SipLook then c.look = "word" else c.words = true end end
-WordLook(ntk.db.nameplates.sipcheck)
+-- NTK 2.7 reads how the advice looks from SipCheck's options (SipCheck 2.5), where the default is an icon alone.
+-- Most checks below are about the word and the text after it, so they start from that look (set after SipCheck
+-- loads; the icon is tested on its own further down). Older NTK kept its own text and Drink / OK word switch.
+local LOOK = ntk.SipStyle ~= nil
+local function SC() return ns.db.settings end
+-- SipCheck's own box follows its Look whichever NTK is loaded
+local function WordLook() if ns.Look then SC().look, SC().details = "word", true end end
+local function NoMark(c) if LOOK then SC().look = "none" else c.words = false end end
+local function Marks(c) if LOOK then SC().look = "word" else c.words = true end end
+local function SetFormat(c, f) if LOOK then SC().format = f else c.format = f end end
+-- the tooltip line's text: NTK 2.7 shows SipCheck's details alone, older NTK put "Mana:" in front
+local TIP = LOOK and "~300 mana (3 kills)" or "Mana: ~300 (3 kills)"
 
 local function fireAll(event, ...)
     for _, f in ipairs(W.frames) do
@@ -65,6 +71,7 @@ end
 
 fireAll("ADDON_LOADED", "SipCheck")
 fireAll("PLAYER_LOGIN")
+WordLook()
 W.indicator = SipCheckIndicator
 W.advance(4)
 ns.db.npcs[9001] = { name = "Kobold Geomancer", n = 3, avg = 300, last = 300 }
@@ -141,18 +148,18 @@ if NP.SipMode then
     check(ns.Displays()[1].on == true and ns.Displays()[1].where:find("nowhere"), "SipCheck's options say where: " ..
         tostring(ns.Displays()[1].where))
     SipWhere("plate")
-    sipCfg.format = "{cost}/{max} ({percent})"
+    SetFormat(sipCfg, "{cost}/{max} ({percent})")
     SipWhere("plate")
     check(d.sip.text == "300/1000 (36%)", "custom text: " .. tostring(d.sip.text))
     check(d.sipDrink.shown or d.sipOK.shown, "the Drink / OK word still shows")
     NoMark(sipCfg)
     SipWhere("plate")
     check(not d.sipDrink.shown and not d.sipOK.shown and d.sip.text == "300/1000 (36%)", "word off: only the text")
-    sipCfg.format = ""
+    SetFormat(sipCfg, "")
     Marks(sipCfg)
     SipWhere("plate")
     check(d.sip.text == "" and (d.sipDrink.shown or d.sipOK.shown), "empty text: only the word")
-    sipCfg.format = "~{cost} mana ({source})"
+    SetFormat(sipCfg, "~{cost} mana ({source})")
     SipWhere("plate")
     check(d.sip.text == "~300 mana (3 kills)", "default text back: " .. tostring(d.sip.text))
     local old = { enabled = false }
@@ -161,13 +168,13 @@ if NP.SipMode then
     ntk.db.nameplates.sipcheck = sipCfg
 end
 
-if ntk.SipLook then
-    print("== NTK 2.7: just an icon by default, the details when you turn them on")
-    sipCfg.look, sipCfg.details = nil, false
+if LOOK then
+    print("== NTK 2.7: SipCheck's Look decides: just an icon by default, the details when you turn them on")
+    SC().look, SC().details = "icon", false
     SipWhere("plate")
-    check(NP.SipLook() == "icon" and sipCfg.look == "icon", "the default look is the icon")
     check(d.sip.text == "" and d.sipDrinkIcon.shown and d.sipOKIcon.shown and not d.sipDrink.shown,
         "icon alone, no text: " .. tostring(d.sip.text))
+    check(tostring(d.sipOKIcon.texture) == SipCheck.ICONS.OK, "SipCheck's icons: " .. tostring(d.sipOKIcon.texture))
     check(W.Reveal(d.sipOKIcon.alpha) == 1 and W.Reveal(d.sipDrinkIcon.alpha) == 0, "full mana: the game shows the tick")
     W.mana = 200
     fireAll("UNIT_POWER_UPDATE", "player")
@@ -175,17 +182,30 @@ if ntk.SipLook then
     W.mana = 1000
     fireAll("UNIT_POWER_UPDATE", "player")
     check(d.sipShift == 12, "a lone 16 px icon is centred (half its width + the 4 px gap): " .. tostring(d.sipShift))
-    sipCfg.details = true
+    SC().details = true
     SipWhere("plate")
     check(d.sip.text == "~300 mana (3 kills)" and d.sipOKIcon.shown and d.sipShift == 10,
         "details on: icon and the cost, centred as a pair: " .. tostring(d.sip.text) .. " " .. tostring(d.sipShift))
-    sipCfg.look, sipCfg.details = "none", false
+    SC().format = "{cost}/{max}"
     SipWhere("plate")
-    check(d.sip.text == "~300 mana (3 kills)" and not d.sipOKIcon.shown, "no mark: the details show anyway")
-    local older = { words = false }
-    check(ntk.SipLook(older) == "none", "an older 'word off' becomes None")
-    check(ntk.SipLook({ words = true }) == "icon", "an older 'word on' becomes the icon")
-    WordLook(sipCfg)
+    check(d.sip.text == "300/1000", "in the words set in SipCheck: " .. tostring(d.sip.text))
+    SC().look, SC().details, SC().format = "none", false, "~{cost} mana ({source})"
+    SipWhere("plate")
+    check(d.sip.text == "~300 mana (3 kills)" and not d.sipOKIcon.shown, "None: the details show anyway")
+
+    print("== NTK 2.7: a text customised in NTK 2.5 / 2.6 moves to SipCheck once")
+    sipCfg.lookMoved, sipCfg.format, sipCfg.words = nil, "MP {cost}", false
+    SC().lookSet = nil
+    ntk.SipMoveOldLook()
+    check(SC().look == "none" and SC().format == "MP {cost}" and SC().details == true and SC().lookSet,
+        "SipCheck took it: " .. tostring(SC().look) .. " / " .. tostring(SC().format))
+    check(sipCfg.format == nil and sipCfg.words == nil and sipCfg.lookMoved, "and NTK's copy is gone")
+    sipCfg.lookMoved, sipCfg.format = nil, "{cost}?"
+    ntk.SipMoveOldLook()
+    check(SC().format == "MP {cost}", "SipCheck's own settings win after that")
+    sipCfg.format = nil
+    SC().format = "~{cost} mana ({source})"
+    WordLook()
     SipWhere("plate")
 end
 
@@ -286,7 +306,6 @@ else
     local TT = ntk.Tooltip
     TT.Init()
     local cfg = ntk.db.tooltip
-    WordLook(cfg.lines.sipcheck)
     check(cfg.enabled and cfg.layout and #cfg.order == #TT.LINES and cfg.lines.sipcheck.enabled, "defaults: on, every line in the order")
     cfg.order = { "sipcheck", "name", "bogus", "name" }
     TT.FixOrder(cfg)
@@ -296,7 +315,6 @@ else
         and at.extra == 2, "a damaged order is mended (missing lines after their default neighbour): " .. table.concat(cfg.order, ","))
     TT.RestoreDefaults()
     cfg = ntk.db.tooltip
-    WordLook(cfg.lines.sipcheck)
     check(cfg.order[1] == "name" and cfg.order[7] == "sipcheck", "restore defaults")
     check(posts[Enum.TooltipDataType.Unit] and posts[Enum.TooltipDataType.Item] and hooks.GameTooltip_SetDefaultAnchor
         and tip.scriptHooks.OnTooltipCleared, "post-calls and hooks installed")
@@ -316,7 +334,7 @@ else
     for _, l in ipairs(lines) do keys[#keys + 1] = l.key end
     check(table.concat(keys, ",") == "name,level,target,sipcheck", "lines: " .. table.concat(keys, ","))
     local sipLine = lines[4]
-    check(sipLine.left == "Mana: ~300 (3 kills)" and sipLine.verdict and sipLine.right == "Drink", "SipCheck line: " .. sipLine.left)
+    check(sipLine.left == TIP and sipLine.verdict and sipLine.right == "Drink", "SipCheck line: " .. sipLine.left)
     check(lines[2].left == "Level 10 Humanoid", "level line: " .. lines[2].left)
     check(lines[3].left:find("Target: |cffff4040YOU|r", 1, true), "target line: " .. lines[3].left)
     TT.MoveLine("sipcheck", -6)
@@ -332,15 +350,17 @@ else
     cfg.lines.npcId.enabled = false
 
     print("== tooltips: SipCheck line wording")
-    check(TT.SipText({ estimate = 420, kills = 8 }) == "Mana: ~420 (8 kills)", "estimate")
-    check(TT.SipText({ estimate = 286.4, kills = 14, similar = true }) == "Mana: ~286 (similar mobs, 14 kills)", "similar mobs")
-    check(TT.SipText({ estimate = 300, kills = 1 }) == "Mana: ~300 (1 kill)", "one kill")
-    check(TT.SipText({ kind = "LEARNING" }) == "Mana: no kills yet", "nothing learned")
-    check(TT.SipText({ estimate = 339, kills = 0, guess = true, text = "~339 mana (guess)" }) == "Mana: ~339 (guess)",
-        "first-sight guess (SipCheck 2.3)")
-    check(TT.SipText({ estimate = 310, kills = 1, guess = true, text = "~310 mana (1 kill + guess)" }) == "Mana: ~310 (1 kill + guess)",
-        "one kill blended with a guess")
-    if TT.SIP_FORMAT then
+    if TT.SipText then
+        check(TT.SipText({ estimate = 420, kills = 8 }) == "Mana: ~420 (8 kills)", "estimate")
+        check(TT.SipText({ estimate = 286.4, kills = 14, similar = true }) == "Mana: ~286 (similar mobs, 14 kills)", "similar mobs")
+        check(TT.SipText({ estimate = 300, kills = 1 }) == "Mana: ~300 (1 kill)", "one kill")
+        check(TT.SipText({ kind = "LEARNING" }) == "Mana: no kills yet", "nothing learned")
+        check(TT.SipText({ estimate = 339, kills = 0, guess = true, text = "~339 mana (guess)" }) == "Mana: ~339 (guess)",
+            "first-sight guess (SipCheck 2.3)")
+        check(TT.SipText({ estimate = 310, kills = 1, guess = true, text = "~310 mana (1 kill + guess)" }) == "Mana: ~310 (1 kill + guess)",
+            "one kill blended with a guess")
+    end
+    if TT.SIP_FORMAT and TT.SipText then
         print("== tooltips (NTK 2.5): the SipCheck line in your own words")
         local sc = cfg.lines.sipcheck
         sc.format = "MP {cost} of {max}, {source}"
@@ -365,7 +385,7 @@ else
     posts[Enum.TooltipDataType.Unit](tip, data)
     local t = Texts()
     check(errors == 0, "no errors")
-    check(t[1] == "Kobold Geomancer" and t[2] == "Level 10 Humanoid" and t[3]:find("YOU") and t[4] == "Mana: ~300 (3 kills) || Drink"
+    check(t[1] == "Kobold Geomancer" and t[2] == "Level 10 Humanoid" and t[3]:find("YOU") and t[4] == TIP .. " || Drink"
         and t[5] == "Kobold Geomancer slain: 3/8" and t[6] == "Rare spawn! (another addon)" and #t == 6,
         "lines: " .. table.concat(t, " / "))
     local st = TT.State(tip)
@@ -387,13 +407,12 @@ else
     data = GameMobTooltip("mouseover")
     posts[Enum.TooltipDataType.Unit](tip, data)
     t = Texts()
-    check(#t == 5 and t[1] == "Kobold Geomancer" and t[3] == "Kobold Geomancer slain: 3/8" and t[5] == "Mana: ~300 (3 kills) || Drink",
+    check(#t == 5 and t[1] == "Kobold Geomancer" and t[3] == "Kobold Geomancer slain: 3/8" and t[5] == TIP .. " || Drink",
         "game lines kept, ours appended: " .. table.concat(t, " / "))
     check(W.Reveal(st.overlay.ok.alpha) == 1, "verdict on the appended line")
     tip.scriptHooks.OnTooltipCleared(tip)
     TT.RestoreDefaults()
     cfg = ntk.db.tooltip
-    WordLook(cfg.lines.sipcheck)
 
     if TT.GivingWayTo then
         print("== tooltips: giving way while another tooltip addon is loaded")
@@ -402,7 +421,7 @@ else
         data = GameMobTooltip("mouseover")
         posts[Enum.TooltipDataType.Unit](tip, data)
         t = Texts()
-        check(#t == 5 and t[1] == "Kobold Geomancer" and t[5] == "Mana: ~300 (3 kills) || Drink",
+        check(#t == 5 and t[1] == "Kobold Geomancer" and t[5] == TIP .. " || Drink",
             "the other addon keeps the game's lines, ours appended: " .. table.concat(t, " / "))
         tip.scriptHooks.OnTooltipCleared(tip)
         cfg.giveWay = false
@@ -426,7 +445,6 @@ else
         check(m.skin == false, "a part you switch off later stays off")
         TT.RestoreDefaults()
         cfg = ntk.db.tooltip
-        WordLook(cfg.lines.sipcheck)
     end
 
     print("== tooltips: an older SipCheck without GetAdviceFor")
@@ -437,7 +455,7 @@ else
     W.units.target = m2
     fireAll("PLAYER_TARGET_CHANGED")
     info = TT.GatherUnit("mouseover", cfg)
-    check(info.sip and info.sip.kind == "CHECK" and TT.SipText(info.sip) == "Mana: ~300 (3 kills)",
+    check(info.sip and info.sip.kind == "CHECK" and (TT.SipText or ntk.SipDetails)(info.sip) == (TT.SipText and TIP or "~300 mana (3 kills)"),
         "hovering your target: the target's advice")
     SipCheck.GetAdviceFor = newer
     W.units.target = nil
@@ -479,14 +497,14 @@ else
     local sl = TT.SampleLines("mob")
     local sipSample
     for _, l in ipairs(sl) do if l.key == "sipcheck" then sipSample = l end end
-    check(sipSample and sipSample.left == "Mana: ~300 (3 kills)", "the mob sample has the SipCheck line")
-    if ntk.SipLook then
-        cfg.lines.sipcheck.look, cfg.lines.sipcheck.details = nil, false
+    check(sipSample and sipSample.left == TIP, "the mob sample has the SipCheck line: " .. tostring(sipSample and sipSample.left))
+    if LOOK then
+        SC().look, SC().details = "icon", false
         for _, l in ipairs(TT.SampleLines("mob")) do if l.key == "sipcheck" then sipSample = l end end
-        check(cfg.lines.sipcheck.look == "icon" and sipSample.left == "Mana" and sipSample.verdict
+        check(sipSample.left == "Mana" and sipSample.verdict
             and tostring(sipSample.right):find("INV_Drink_07", 1, true),
             "2.7 default: just \"Mana\" and the icon: " .. tostring(sipSample.left) .. " / " .. tostring(sipSample.right))
-        WordLook(cfg.lines.sipcheck)
+        WordLook()
     end
     W.units.mouseover = nil
     ntk.Report = baseReport

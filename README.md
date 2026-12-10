@@ -4,11 +4,14 @@ A World of Warcraft addon for **WoW Forever** (client 1.60.1, Interface 16001). 
 killing each kind of mob, and when you target the next one it tells you whether you have enough mana or should
 drink first.
 
+By default it's one icon: a **water bottle** when you should drink, a **green tick** when you're fine, a
+**yellow ?** while it's still learning a mob. Turn on **Details** (options, Look) for the numbers too:
+
 ```
  ┌──────────────────────┐
- │        Drink         │   red: not enough mana for this mob plus your margin
- │ ~420 mana (8 kills)  │   green "OK": go ahead
- │   need 504 of 1100   │   yellow "Learning": too few kills to judge yet
+ │      [bottle]        │   water bottle: not enough mana for this mob plus your margin
+ │ ~420 mana (8 kills)  │   green tick: go ahead
+ │   need 504 of 1100   │   yellow ?: too few kills to judge yet
  └──────────────────────┘
 ```
 
@@ -57,15 +60,16 @@ drink first.
 ## Where the advice shows
 
 - **With [Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed: one centred line under your
-  target's nameplate, e.g. **Drink** ~420 mana (8 kills) (Nate's Toolkit 2.3.1 or later). Enemy nameplates must
-  be on (V). If the target has no nameplate on screen, or you untick "Show SipCheck's advice under your target" on
-  Nate's Toolkit's Nameplates tab, SipCheck's own box shows instead.
+  target's nameplate (Nate's Toolkit 2.3.1 or later), and on mobs' tooltips. Enemy nameplates must be on (V). If
+  the target has no nameplate on screen, or you pick *Own box* on Nate's Toolkit's Nameplates tab, SipCheck's own
+  box shows instead.
 - **Without it:** SipCheck's own box, beside the target frame until you move it (`/sc move`, or **Move box** in
   the options).
 
 Each setting lives in one place. SipCheck's options hold everything about SipCheck: on or off, the safety margin,
-how many kills before it advises, what it learns from, and its box. The only SipCheck setting in Nate's Toolkit is
-whether its nameplate line is used, because that line is Nate's Toolkit's. Each panel has a button to the other:
+how many kills before it advises, how the advice reads (Look: icon, word or none, and the details), what it learns
+from, and its box. Nate's Toolkit 2.7 and later follow the Look; Nate's Toolkit keeps only where its own frames
+show the advice, and how big. Each panel has a button to the other:
 **Nate's Toolkit options** in SipCheck's, **SipCheck options** in Nate's Toolkit's Nameplates tab. SipCheck's panel
 also says where the advice is going right now.
 
@@ -81,6 +85,10 @@ also says where the advice is going right now.
 --   SipCheck.COLORS) and call SipCheck.ApplyVerdict(advice, drinkRegion, okRegion): it sets their alpha from the
 --   game's comparison with your hidden mana. Never read those alphas back; they are secret.
 -- kind "DRINK" / "OK" / "TIGHT" (clients where mana is readable), "LEARNING", "COST": title says it.
+-- API 3: show it the way the user set it in SipCheck's options (Look):
+--   SipCheck.GetLook() -> { look = "icon" | "word" | "none", details = true | false, format = "~{cost} mana ..." }
+--   icon: SipCheck.ICONS.DRINK / .OK in the same spot with ApplyVerdict on them for "CHECK", else
+--   SipCheck.IconFor(advice) (nil for COST). details (and always with "none"): SipCheck.FormatAdvice(advice).
 -- Return true if you showed it (SipCheck hides its box), false to let SipCheck's box show it.
 SipCheck.RegisterDisplay("MyAddon", fn, {   -- the third argument is optional (new after 2.0.0)
     where = "under your target's nameplate", -- SipCheck's options panel says where the advice goes
@@ -95,7 +103,9 @@ SipCheck.GetAdviceFor("mouseover") -- the same table for any unit, worked out on
 SipCheck.OpenOptions() -- open SipCheck's options panel (to link to it from yours)
 ```
 
-`SipCheck.API` is 2 (1.x was 1: its advice always carried the verdict in `title`).
+`SipCheck.API` is 3 (2.x was 2, without the Look; 1.x was 1: its advice always carried the verdict in `title`).
+`SipCheck.AdoptLook({ look, details, format })` takes look settings your addon kept before, once, and only while
+the user hasn't set the Look in SipCheck's options.
 
 Register at `PLAYER_LOGIN` (or when SipCheck's `ADDON_LOADED` fires), since either addon may load first.
 
@@ -118,6 +128,8 @@ Register at `PLAYER_LOGIN` (or when SipCheck's `ADDON_LOADED` fires), since eith
 Esc → Options → AddOns → SipCheck, or `/sc`:
 
 - **Advice:** Enabled, Safety margin, Kills before advice.
+- **Look:** Drink / OK as Icon, Word or None; **Details** (the cost after it) and its text, with `{cost}`,
+  `{source}`, `{need}`, `{max}`, `{percent}` and `{name}` filled in; **Defaults**. Nate's Toolkit follows it too.
 - **Where it shows:** where the advice is going now, **Move box** / **Done moving**, **Reset position**, and a
   button to Nate's Toolkit's options when it is installed.
 - **Learning:** a chat line for each learned kill; whether to learn from fights with several kills.

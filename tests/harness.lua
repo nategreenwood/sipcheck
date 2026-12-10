@@ -145,6 +145,7 @@ local function NewMock()
         if type(k) ~= "string" or not k:match("^%u") then return nil end -- fields (lowercase) are nil, like on real frames
         if k == "SetText" then return function(self, s) self.text = s end end
         if k == "SetAlpha" then return function(self, a) self.alpha = a end end
+        if k == "SetTexture" then return function(self, t) self.texture = t end end
         if k == "GetText" then return function(self) return self.text end end
         if k == "GetStringWidth" or k == "GetLeft" or k == "GetTop" then return function() return 80 end end
         if k == "GetValue" or k == "GetFrameLevel" then return function() return 0 end end

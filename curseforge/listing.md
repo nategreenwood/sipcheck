@@ -81,14 +81,17 @@ uses mana.
 
 Target a living enemy out of combat and SipCheck shows one of:
 
-- **OK** (green): your mana covers this mob's usual cost plus your safety margin.
-- **Drink** (red): you'll probably run dry. It turns to OK while you drink, as soon as you pass the mark.
-- **Learning** (yellow): not enough kills of this mob (or similar mobs) yet to judge.
+- **A green tick** (OK): your mana covers this mob's usual cost plus your safety margin.
+- **A water bottle** (Drink): you'll probably run dry. It turns to the tick while you drink, as soon as you pass
+  the mark.
+- **A yellow ?** (Learning): not enough kills of this mob (or similar mobs) yet to judge.
 
-Each comes with the estimate, for example *~420 mana (8 kills)*, and *need 504 of 1100*.
+Prefer words? Pick *Word* in the options. Turn on **Details** for the estimate too, for example
+*~420 mana (8 kills)* and *need 504 of 1100*, in your own words if you like.
 
 With **[Nate's Toolkit](https://github.com/nategreenwood/natestoolkit)** installed, the advice sits on one line
-under your target's nameplate (you can turn that off on its Nameplates tab). Without it (or when the target has no
+under your target's nameplate and on mobs' tooltips, looking the way you set it in SipCheck (you can turn the
+nameplate line off on its Nameplates tab). Without it (or when the target has no
 nameplate on screen) it shows in SipCheck's own small box beside the target frame, which you can move anywhere.
 
 ## How it learns
@@ -125,14 +128,16 @@ or OK it hands the game a threshold, and the game compares it with your hidden m
 
 ## Options
 
-All of SipCheck's settings are in one panel: on or off, the safety margin, how many kills before it advises, a chat
+All of SipCheck's settings are in one panel: on or off, the safety margin, how many kills before it advises, how
+the advice looks (icon, word or none, and the details), a chat
 line for each learned kill, whether to learn from multi-mob fights, and moving or resetting the box. It also says
 where the advice is showing, with a button to Nate's Toolkit's options when that's installed.
 
 ## For addon authors
 
 SipCheck shares its advice: `SipCheck.RegisterDisplay(owner, fn)`, `SipCheck.Refresh()`, `SipCheck.GetAdvice()`,
-`SipCheck.GetAdviceFor(unit)` (any unit, for tooltips), `SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)` and
+`SipCheck.GetAdviceFor(unit)` (any unit, for tooltips), `SipCheck.ApplyVerdict(advice, drinkRegion, okRegion)`,
+`SipCheck.GetLook()` and `SipCheck.FormatAdvice(advice)` (how the user wants it to read), and
 `SipCheck.OpenOptions()`.
 See the [README](https://github.com/nategreenwood/sipcheck#for-addon-authors).
 

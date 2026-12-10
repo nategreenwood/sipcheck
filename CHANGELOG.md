@@ -6,6 +6,20 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+### Added
+- **Look** section in the options: how the advice reads, in SipCheck's box and wherever Nate's Toolkit shows it
+  (under your target's nameplate, in its tooltips). *Drink / OK as* an **icon** (a water bottle when you should
+  drink, a green tick when you're fine, a yellow ? while learning; the default), a **word**, or **none**.
+  **Details** adds the cost after it, in your own words: `{cost}`, `{source}`, `{need}`, `{max}`, `{percent}`
+  and `{name}` are filled in (`~{cost} mana ({source})` by default). Off by default; with *None* they always show.
+- A text you set in Nate's Toolkit 2.5 or 2.6 moves here the first time Nate's Toolkit 2.7 runs.
+- For addon authors: API 3. `SipCheck.GetLook()`, `SipCheck.FormatAdvice(advice)`, `SipCheck.IconFor(advice)`,
+  `SipCheck.ICONS` and `SipCheck.AdoptLook(t)`.
+
+### Changed
+- The box shows just the icon by default. Turn on *Details* in the Look section for the cost and the
+  "need 504 of 1100" line.
+
 ## [2.4.0] - 2026-12-05
 
 ### Added
