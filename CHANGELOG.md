@@ -6,6 +6,8 @@ notes on GitHub and CurseForge.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-10
+
 ### Added
 - **Look** section in the options: how the advice reads, in SipCheck's box and wherever Nate's Toolkit shows it
   (under your target's nameplate, in its tooltips). *Drink / OK as* an **icon** (a water bottle when you should
