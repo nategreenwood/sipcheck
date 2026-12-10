@@ -49,7 +49,7 @@ end
 local NP = ntk.Nameplates
 local function Copy(t) local c = {} for k, v in pairs(t) do c[k] = type(v) == "table" and Copy(v) or v end return c end
 ntk.db.nameplates = Copy(NP.DEFAULTS)
--- NTK 2.7 reads how the advice looks from SipCheck's options (SipCheck 2.5), where the default is an icon alone.
+-- NTK 2.8 reads how the advice looks from SipCheck's options (SipCheck 2.5), where the default is an icon alone.
 -- Most checks below are about the word and the text after it, so they start from that look (set after SipCheck
 -- loads; the icon is tested on its own further down). Older NTK kept its own text and Drink / OK word switch.
 local LOOK = ntk.SipStyle ~= nil
@@ -59,7 +59,7 @@ local function WordLook() if ns.Look then SC().look, SC().details = "word", true
 local function NoMark(c) if LOOK then SC().look = "none" else c.words = false end end
 local function Marks(c) if LOOK then SC().look = "word" else c.words = true end end
 local function SetFormat(c, f) if LOOK then SC().format = f else c.format = f end end
--- the tooltip line's text: NTK 2.7 shows SipCheck's details alone, older NTK put "Mana:" in front
+-- the tooltip line's text: NTK 2.8 shows SipCheck's details alone, older NTK put "Mana:" in front
 local TIP = LOOK and "~300 mana (3 kills)" or "Mana: ~300 (3 kills)"
 
 local function fireAll(event, ...)
@@ -169,7 +169,7 @@ if NP.SipMode then
 end
 
 if LOOK then
-    print("== NTK 2.7: SipCheck's Look decides: just an icon by default, the details when you turn them on")
+    print("== NTK 2.8: SipCheck's Look decides: just an icon by default, the details when you turn them on")
     SC().look, SC().details = "icon", false
     SipWhere("plate")
     check(d.sip.text == "" and d.sipDrinkIcon.shown and d.sipOKIcon.shown and not d.sipDrink.shown,
@@ -193,7 +193,7 @@ if LOOK then
     SipWhere("plate")
     check(d.sip.text == "~300 mana (3 kills)" and not d.sipOKIcon.shown, "None: the details show anyway")
 
-    print("== NTK 2.7: a text customised in NTK 2.5 / 2.6 moves to SipCheck once")
+    print("== NTK 2.8: a text customised in NTK 2.5 to 2.7 moves to SipCheck once")
     sipCfg.lookMoved, sipCfg.format, sipCfg.words = nil, "MP {cost}", false
     SC().lookSet = nil
     ntk.SipMoveOldLook()
@@ -503,7 +503,7 @@ else
         for _, l in ipairs(TT.SampleLines("mob")) do if l.key == "sipcheck" then sipSample = l end end
         check(sipSample.left == "Mana" and sipSample.verdict
             and tostring(sipSample.right):find("INV_Drink_07", 1, true),
-            "2.7 default: just \"Mana\" and the icon: " .. tostring(sipSample.left) .. " / " .. tostring(sipSample.right))
+            "2.8 default: just \"Mana\" and the icon: " .. tostring(sipSample.left) .. " / " .. tostring(sipSample.right))
         WordLook()
     end
     W.units.mouseover = nil

@@ -68,7 +68,7 @@ By default it's one icon: a **water bottle** when you should drink, a **green ti
 
 Each setting lives in one place. SipCheck's options hold everything about SipCheck: on or off, the safety margin,
 how many kills before it advises, how the advice reads (Look: icon, word or none, and the details), what it learns
-from, and its box. Nate's Toolkit 2.7 and later follow the Look; Nate's Toolkit keeps only where its own frames
+from, and its box. Nate's Toolkit 2.8 and later follow the Look; Nate's Toolkit keeps only where its own frames
 show the advice, and how big. Each panel has a button to the other:
 **Nate's Toolkit options** in SipCheck's, **SipCheck options** in Nate's Toolkit's Nameplates tab. SipCheck's panel
 also says where the advice is going right now.

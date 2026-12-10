@@ -12,7 +12,7 @@ notes on GitHub and CurseForge.
   drink, a green tick when you're fine, a yellow ? while learning; the default), a **word**, or **none**.
   **Details** adds the cost after it, in your own words: `{cost}`, `{source}`, `{need}`, `{max}`, `{percent}`
   and `{name}` are filled in (`~{cost} mana ({source})` by default). Off by default; with *None* they always show.
-- A text you set in Nate's Toolkit 2.5 or 2.6 moves here the first time Nate's Toolkit 2.7 runs.
+- A text you set in Nate's Toolkit 2.5 to 2.7 moves here the first time Nate's Toolkit 2.8 runs.
 - For addon authors: API 3. `SipCheck.GetLook()`, `SipCheck.FormatAdvice(advice)`, `SipCheck.IconFor(advice)`,
   `SipCheck.ICONS` and `SipCheck.AdoptLook(t)`.
 
