@@ -49,6 +49,12 @@ end
 local NP = ntk.Nameplates
 local function Copy(t) local c = {} for k, v in pairs(t) do c[k] = type(v) == "table" and Copy(v) or v end return c end
 ntk.db.nameplates = Copy(NP.DEFAULTS)
+-- NTK 2.7 shows SipCheck's verdict as an icon alone by default; most checks below are about the word and the text
+-- after it, so they start from that look (and test the icon on its own further down)
+local function WordLook(c) if ntk.SipLook then c.look, c.details = "word", true end end
+local function NoMark(c) if ntk.SipLook then c.look = "none" else c.words = false end end
+local function Marks(c) if ntk.SipLook then c.look = "word" else c.words = true end end
+WordLook(ntk.db.nameplates.sipcheck)
 
 local function fireAll(event, ...)
     for _, f in ipairs(W.frames) do
@@ -139,10 +145,11 @@ if NP.SipMode then
     SipWhere("plate")
     check(d.sip.text == "300/1000 (36%)", "custom text: " .. tostring(d.sip.text))
     check(d.sipDrink.shown or d.sipOK.shown, "the Drink / OK word still shows")
-    sipCfg.words = false
+    NoMark(sipCfg)
     SipWhere("plate")
     check(not d.sipDrink.shown and not d.sipOK.shown and d.sip.text == "300/1000 (36%)", "word off: only the text")
-    sipCfg.format, sipCfg.words = "", true
+    sipCfg.format = ""
+    Marks(sipCfg)
     SipWhere("plate")
     check(d.sip.text == "" and (d.sipDrink.shown or d.sipOK.shown), "empty text: only the word")
     sipCfg.format = "~{cost} mana ({source})"
@@ -152,6 +159,34 @@ if NP.SipMode then
     ntk.db.nameplates.sipcheck = old
     check(NP.SipMode() == "box" and old.mode == "box", "an older 'off' becomes Own box")
     ntk.db.nameplates.sipcheck = sipCfg
+end
+
+if ntk.SipLook then
+    print("== NTK 2.7: just an icon by default, the details when you turn them on")
+    sipCfg.look, sipCfg.details = nil, false
+    SipWhere("plate")
+    check(NP.SipLook() == "icon" and sipCfg.look == "icon", "the default look is the icon")
+    check(d.sip.text == "" and d.sipDrinkIcon.shown and d.sipOKIcon.shown and not d.sipDrink.shown,
+        "icon alone, no text: " .. tostring(d.sip.text))
+    check(W.Reveal(d.sipOKIcon.alpha) == 1 and W.Reveal(d.sipDrinkIcon.alpha) == 0, "full mana: the game shows the tick")
+    W.mana = 200
+    fireAll("UNIT_POWER_UPDATE", "player")
+    check(W.Reveal(d.sipDrinkIcon.alpha) == 1 and W.Reveal(d.sipOKIcon.alpha) == 0, "200 of 1000: the drink icon")
+    W.mana = 1000
+    fireAll("UNIT_POWER_UPDATE", "player")
+    check(d.sipShift == 12, "a lone 16 px icon is centred (half its width + the 4 px gap): " .. tostring(d.sipShift))
+    sipCfg.details = true
+    SipWhere("plate")
+    check(d.sip.text == "~300 mana (3 kills)" and d.sipOKIcon.shown and d.sipShift == 10,
+        "details on: icon and the cost, centred as a pair: " .. tostring(d.sip.text) .. " " .. tostring(d.sipShift))
+    sipCfg.look, sipCfg.details = "none", false
+    SipWhere("plate")
+    check(d.sip.text == "~300 mana (3 kills)" and not d.sipOKIcon.shown, "no mark: the details show anyway")
+    local older = { words = false }
+    check(ntk.SipLook(older) == "none", "an older 'word off' becomes None")
+    check(ntk.SipLook({ words = true }) == "icon", "an older 'word on' becomes the icon")
+    WordLook(sipCfg)
+    SipWhere("plate")
 end
 
 print("== learning: one coloured word and the cost, centred")
@@ -251,6 +286,7 @@ else
     local TT = ntk.Tooltip
     TT.Init()
     local cfg = ntk.db.tooltip
+    WordLook(cfg.lines.sipcheck)
     check(cfg.enabled and cfg.layout and #cfg.order == #TT.LINES and cfg.lines.sipcheck.enabled, "defaults: on, every line in the order")
     cfg.order = { "sipcheck", "name", "bogus", "name" }
     TT.FixOrder(cfg)
@@ -260,6 +296,7 @@ else
         and at.extra == 2, "a damaged order is mended (missing lines after their default neighbour): " .. table.concat(cfg.order, ","))
     TT.RestoreDefaults()
     cfg = ntk.db.tooltip
+    WordLook(cfg.lines.sipcheck)
     check(cfg.order[1] == "name" and cfg.order[7] == "sipcheck", "restore defaults")
     check(posts[Enum.TooltipDataType.Unit] and posts[Enum.TooltipDataType.Item] and hooks.GameTooltip_SetDefaultAnchor
         and tip.scriptHooks.OnTooltipCleared, "post-calls and hooks installed")
@@ -312,12 +349,13 @@ else
             .. "text before the first placeholder: " .. TT.SipText({ kind = "LEARNING", text = "no kills yet" }))
         sc.format = "{name}: {need} wanted"
         check(TT.SipText(info.sip) == "Kobold Geomancer: 360 wanted", "name and need: " .. TT.SipText(info.sip))
-        sc.words = false
+        NoMark(sc)
         local wl = TT.BuildUnitLines(info, cfg, {}, "all")
         local found
         for _, l in ipairs(wl) do if l.key == "sipcheck" then found = l end end
         check(found and not found.verdict and not found.hasRight, "word off: no Drink / OK on the right")
-        sc.format, sc.words = TT.SIP_FORMAT, true
+        sc.format = TT.SIP_FORMAT
+        Marks(sc)
         check(TT.SipText(info.sip) == "Mana: ~300 (3 kills)", "default text back")
     end
 
@@ -355,6 +393,7 @@ else
     tip.scriptHooks.OnTooltipCleared(tip)
     TT.RestoreDefaults()
     cfg = ntk.db.tooltip
+    WordLook(cfg.lines.sipcheck)
 
     if TT.GivingWayTo then
         print("== tooltips: giving way while another tooltip addon is loaded")
@@ -387,6 +426,7 @@ else
         check(m.skin == false, "a part you switch off later stays off")
         TT.RestoreDefaults()
         cfg = ntk.db.tooltip
+        WordLook(cfg.lines.sipcheck)
     end
 
     print("== tooltips: an older SipCheck without GetAdviceFor")
@@ -440,6 +480,14 @@ else
     local sipSample
     for _, l in ipairs(sl) do if l.key == "sipcheck" then sipSample = l end end
     check(sipSample and sipSample.left == "Mana: ~300 (3 kills)", "the mob sample has the SipCheck line")
+    if ntk.SipLook then
+        cfg.lines.sipcheck.look, cfg.lines.sipcheck.details = nil, false
+        for _, l in ipairs(TT.SampleLines("mob")) do if l.key == "sipcheck" then sipSample = l end end
+        check(cfg.lines.sipcheck.look == "icon" and sipSample.left == "Mana" and sipSample.verdict
+            and tostring(sipSample.right):find("INV_Drink_07", 1, true),
+            "2.7 default: just \"Mana\" and the icon: " .. tostring(sipSample.left) .. " / " .. tostring(sipSample.right))
+        WordLook(cfg.lines.sipcheck)
+    end
     W.units.mouseover = nil
     ntk.Report = baseReport
 end
